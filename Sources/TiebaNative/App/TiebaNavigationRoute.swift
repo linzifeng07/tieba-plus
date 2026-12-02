@@ -76,6 +76,9 @@ public enum TiebaRouteTable {
     entry("im/chat/[uid]", title: "私信"),
     entry("history", title: "浏览记录"),
     entry("threadstore", title: "我的收藏"),
+    entry("archives", title: "贴子存档"),
+    entry("archives/[id]", title: "离线存档"),
+    entry("archives/[id]/subposts", title: "存档楼中楼"),
     entry("webview", title: "", chrome: .hidden),
     entry("topic/[id]", title: "话题"),
     entry("settings/index", title: "设置"),
@@ -259,6 +262,13 @@ public enum TiebaRouteTable {
       )
     case "history": return .history(tab: optionalTab(params["tab"]))
     case "threadstore": return .threadstore
+    case "archives": return .threadArchives
+    case "archives/[id]": return .threadArchive(id: params["id"] ?? "")
+    case "archives/[id]/subposts":
+      return .archivedSubposts(
+        threadId: params["threadId"] ?? params["id"] ?? "",
+        postId: params["postId"] ?? ""
+      )
     case "webview": return .webview(url: params["url"] ?? "", title: params["title"] ?? "")
     case "topic/[id]": return .topic(id: params["id"] ?? "", name: params["name"] ?? "")
     case "login": return .login

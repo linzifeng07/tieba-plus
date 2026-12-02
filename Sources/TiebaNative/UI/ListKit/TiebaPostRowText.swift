@@ -41,7 +41,8 @@ enum TiebaPostRowText {
     name: String,
     content: NSAttributedString?,
     palette: TiebaFeedRowPalette,
-    scale: Double
+    scale: Double,
+    isDeleted: Bool = false
   ) -> NSAttributedString {
     // ⚠️ 名字与正文**两侧**都可能自带冒号（服务端下发）：名字 "xxx："、正文 "：yyy"。
     // 只判"要不要补一个"会留下两个（用户 2026-10-07 复报「用户名：：正文」）——
@@ -70,14 +71,25 @@ enum TiebaPostRowText {
     while isSpace(at: drop) { drop += 1 }
     if drop > 0 { body.deleteCharacters(in: NSRange(location: 0, length: drop)) }
     let head = display + "："
-    let line = NSMutableAttributedString(
+    let line = NSMutableAttributedString()
+    if isDeleted {
+      line.append(NSAttributedString(
+        string: "[已删除] ",
+        attributes: [
+          .font: TiebaPostRowLayout.subPostNameFont(scale),
+          .foregroundColor: UIColor.systemRed,
+          .paragraphStyle: TiebaPostRowLayout.subPostNameParagraph(scale),
+        ]
+      ))
+    }
+    line.append(NSAttributedString(
       string: head,
       attributes: [
         .font: TiebaPostRowLayout.subPostNameFont(scale),
         .foregroundColor: palette.textSecondary,
         .paragraphStyle: TiebaPostRowLayout.subPostNameParagraph(scale),
       ]
-    )
+    ))
     line.append(body)
     return line
   }

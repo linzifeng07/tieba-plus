@@ -45,6 +45,9 @@ public enum TiebaRoute: Equatable, Hashable, Sendable {
   case directMessage(uid: String, name: String = "", portrait: String = "")
   case history(tab: String? = nil)
   case threadstore
+  case threadArchives
+  case threadArchive(id: String)
+  case archivedSubposts(threadId: String, postId: String)
 
   // ── 浏览器 / 登录 ──
   case webview(url: String, title: String)
@@ -85,6 +88,9 @@ public enum TiebaRoute: Equatable, Hashable, Sendable {
     case .directMessage: return "im/chat/[uid]"
     case .history: return "history"
     case .threadstore: return "threadstore"
+    case .threadArchives: return "archives"
+    case .threadArchive: return "archives/[id]"
+    case .archivedSubposts: return "archives/[id]/subposts"
     case .webview: return "webview"
     case .login: return "login"
     case .settings: return "settings/index"
@@ -161,6 +167,11 @@ public enum TiebaRoute: Equatable, Hashable, Sendable {
     case .history(let tab):
       return "/history" + Self.query([("tab", tab)])
     case .threadstore: return "/threadstore"
+    case .threadArchives: return "/archives"
+    case .threadArchive(let id):
+      return "/archives/\(Self.segment(id))"
+    case .archivedSubposts(let threadId, let postId):
+      return "/archives/\(Self.segment(threadId))/subposts" + Self.query([("postId", postId)])
     case .webview(let url, let title):
       return "/webview" + Self.query([("title", title.isEmpty ? nil : title), ("url", url.isEmpty ? nil : url)])
     case .login: return "/login"

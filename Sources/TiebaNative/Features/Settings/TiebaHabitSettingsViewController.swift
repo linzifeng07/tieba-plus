@@ -31,7 +31,7 @@ final class TiebaHabitSettingsViewController: TiebaFormPageController {
     "navBarDoubleTapToTop", "tabBarMinimizeEnabled", "defaultSortType", "defaultPostSort",
     "hideMedia",
     "imageGridLayout",
-    "showBothUsername", "showShortcutInThread", "threadShowForumName", "forumFabFunction",
+    "showBothUsername", "showShortcutInThread", "threadShowForumName", "threadArchiveEnabled", "forumFabFunction",
     "timestampStyle",
     "showIpLocation", "showLevelBadge", "showLevelTitle", "hideBlockedContent", "blockVideo",
     "filterAdThreads", "filterDeletedThreads", "filterReplyFeedCards", "imageFadeIn",
@@ -69,6 +69,7 @@ final class TiebaHabitSettingsViewController: TiebaFormPageController {
     setFlag("showBothUsername", default: false)
     setFlag("showShortcutInThread", default: true)
     setFlag("threadShowForumName", default: true)
+    setFlag("threadArchiveEnabled", default: false)
     setFlag("showIpLocation", default: true)
     setFlag("showLevelBadge", default: true)
     setFlag("showLevelTitle", default: false)
@@ -196,6 +197,9 @@ final class TiebaHabitSettingsViewController: TiebaFormPageController {
           toggle(
             "threadShowForumName", "帖子页显示吧名", "textformat", default: true,
             subtitle: "帖子页右上角吧头像旁显示当前吧名（如「iphone吧」）；关闭后只显示头像"),
+          toggle(
+            "threadArchiveEnabled", "贴子存档", "archivebox.fill", default: false,
+            subtitle: "默认关闭；开启后可在贴子页与「我的」中离线存档并增量更新（楼中楼同步更新，被删楼层自动保留）"),
           TiebaFormRow(
             id: "forumFabFunction",
             kind: .picker,

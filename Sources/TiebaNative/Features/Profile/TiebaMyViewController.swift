@@ -28,6 +28,13 @@ final class TiebaMyViewController: UIViewController, TiebaTabReselectable {
   /// profile 所属 uid（切号后旧资料作废）。
   private var profileUid = ""
   private var isLoadingProfile = false
+  private nonisolated(unsafe) var archivePrefToken: NSObjectProtocol?
+  private nonisolated(unsafe) var archiveStoreToken: NSObjectProtocol?
+
+  deinit {
+    if let archivePrefToken { NotificationCenter.default.removeObserver(archivePrefToken) }
+    if let archiveStoreToken { NotificationCenter.default.removeObserver(archiveStoreToken) }
+  }
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -42,6 +49,18 @@ final class TiebaMyViewController: UIViewController, TiebaTabReselectable {
       form.topAnchor.constraint(equalTo: card.bottomAnchor, constant: 8),
       form.bottomAnchor.constraint(equalTo: view.bottomAnchor),
     ])
+    archivePrefToken = TiebaPreferenceChange.observe(key: TiebaThreadArchivePreferences.enabledKey) { [weak self] in
+      self?.applyAccount()
+    }
+    archiveStoreToken = NotificationCenter.default.addObserver(
+      forName: TiebaThreadArchiveStore.didChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      Task { @MainActor [weak self] in
+        self?.applyAccount()
+      }
+    }
     reload(force: true)
   }
 
@@ -331,6 +350,19 @@ final class TiebaMyViewController: UIViewController, TiebaTabReselectable {
         iconTint: TiebaFormColor.resolve("#FF3B30")
       ),
     ]
+    if TiebaThreadArchivePreferences.isEnabled {
+      let archiveCount = TiebaThreadArchiveStore.shared.archiveCount()
+      contentRows.append(
+        TiebaFormRow(
+          id: "archives",
+          kind: .link,
+          title: "贴子存档",
+          subtitle: archiveCount > 0 ? "已存档 \(archiveCount) 帖" : nil,
+          icon: "archivebox",
+          iconTint: TiebaFormColor.resolve("#007AFF")
+        )
+      )
+    }
     return [
       TiebaFormSection(title: "我的内容", rows: contentRows),
       TiebaFormSection(
@@ -373,6 +405,7 @@ final class TiebaMyViewController: UIViewController, TiebaTabReselectable {
       "forums": .user(uid: uid, tab: "forums"),
       "history": .history(),
       "threadstore": .threadstore,
+      "archives": .threadArchives,
       "settings": .settings,
       "about": .settingsAbout,
     ]

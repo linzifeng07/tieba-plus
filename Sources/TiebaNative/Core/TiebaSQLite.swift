@@ -373,10 +373,13 @@ enum TiebaDatabaseMigrationError: LocalizedError {
 /// - 备份失败不阻断纯 append-only DDL，但会记录 error；迁移失败则 ROLLBACK 并抛错，
 ///   旧表/旧数据保持原样，下次启动重试。
 enum TiebaDatabaseSchema {
-  static let currentVersion = 3
+  static let currentVersion = 4
   static let mainDatabaseName = TiebaSQLite.mainDatabase
   static let pageCacheTable = "tieba_page_cache"
   static let forumAvatarTable = "tieba_forum_avatar_cache"
+  static let threadArchivesTable = "thread_archives"
+  static let threadArchivePostsTable = "thread_archive_posts"
+  static let threadArchiveSubPostsTable = "thread_archive_subposts"
 
   private static let migrationGate = TiebaMutex<Bool>(false)
   private static let migrationLaunchGate = TiebaMutex<Bool>(false)
@@ -509,6 +512,8 @@ enum TiebaDatabaseSchema {
       try migratePageCache(db)
     case 3:
       try migrateForumAvatarCache(db)
+    case 4:
+      try migrateThreadArchives(db)
     default:
       throw TiebaDatabaseMigrationError.unknownVersion(version)
     }
@@ -582,6 +587,87 @@ enum TiebaDatabaseSchema {
         ON \(forumAvatarTable)(last_access_at DESC);
       """
     try execute(db, sql, version: 3)
+  }
+
+  static let threadArchiveDDL = """
+    CREATE TABLE IF NOT EXISTS \(threadArchivesTable) (
+      thread_id TEXT PRIMARY KEY NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      forum_id TEXT NOT NULL DEFAULT '',
+      forum_name TEXT NOT NULL DEFAULT '',
+      forum_avatar TEXT NOT NULL DEFAULT '',
+      author_id TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '',
+      author_name_show TEXT NOT NULL DEFAULT '',
+      author_portrait TEXT NOT NULL DEFAULT '',
+      author_level INTEGER NOT NULL DEFAULT 0,
+      author_ip TEXT NOT NULL DEFAULT '',
+      first_post_id TEXT NOT NULL DEFAULT '',
+      reply_num INTEGER NOT NULL DEFAULT 0,
+      view_num INTEGER NOT NULL DEFAULT 0,
+      zan_num INTEGER NOT NULL DEFAULT 0,
+      create_time_ms INTEGER NOT NULL DEFAULT 0,
+      poll_json TEXT NOT NULL DEFAULT '',
+      archived_at_ms INTEGER NOT NULL DEFAULT 0,
+      updated_at_ms INTEGER NOT NULL DEFAULT 0,
+      floor_count INTEGER NOT NULL DEFAULT 0,
+      deleted_floor_count INTEGER NOT NULL DEFAULT 0,
+      subpost_count INTEGER NOT NULL DEFAULT 0,
+      deleted_subpost_count INTEGER NOT NULL DEFAULT 0,
+      is_thread_deleted INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS idx_thread_archives_updated
+      ON \(threadArchivesTable)(updated_at_ms DESC);
+    CREATE TABLE IF NOT EXISTS \(threadArchivePostsTable) (
+      thread_id TEXT NOT NULL,
+      post_id TEXT NOT NULL,
+      floor INTEGER NOT NULL DEFAULT 0,
+      author_id TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '',
+      author_name_show TEXT NOT NULL DEFAULT '',
+      author_portrait TEXT NOT NULL DEFAULT '',
+      author_level INTEGER NOT NULL DEFAULT 0,
+      author_level_name TEXT NOT NULL DEFAULT '',
+      ip_location TEXT NOT NULL DEFAULT '',
+      create_time_ms INTEGER NOT NULL DEFAULT 0,
+      agree_num INTEGER NOT NULL DEFAULT 0,
+      subpost_num INTEGER NOT NULL DEFAULT 0,
+      content_json TEXT NOT NULL DEFAULT '[]',
+      plain_text TEXT NOT NULL DEFAULT '',
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      first_seen_at_ms INTEGER NOT NULL DEFAULT 0,
+      last_seen_at_ms INTEGER NOT NULL DEFAULT 0,
+      deleted_at_ms INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (thread_id, post_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_thread_archive_posts_thread_floor
+      ON \(threadArchivePostsTable)(thread_id, floor ASC, create_time_ms ASC);
+    CREATE TABLE IF NOT EXISTS \(threadArchiveSubPostsTable) (
+      thread_id TEXT NOT NULL,
+      post_id TEXT NOT NULL,
+      subpost_id TEXT NOT NULL,
+      author_id TEXT NOT NULL DEFAULT '',
+      author_name TEXT NOT NULL DEFAULT '',
+      author_name_show TEXT NOT NULL DEFAULT '',
+      author_portrait TEXT NOT NULL DEFAULT '',
+      author_level INTEGER NOT NULL DEFAULT 0,
+      author_level_name TEXT NOT NULL DEFAULT '',
+      create_time_ms INTEGER NOT NULL DEFAULT 0,
+      agree_num INTEGER NOT NULL DEFAULT 0,
+      content_json TEXT NOT NULL DEFAULT '[]',
+      plain_text TEXT NOT NULL DEFAULT '',
+      is_deleted INTEGER NOT NULL DEFAULT 0,
+      first_seen_at_ms INTEGER NOT NULL DEFAULT 0,
+      last_seen_at_ms INTEGER NOT NULL DEFAULT 0,
+      deleted_at_ms INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (thread_id, post_id, subpost_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_thread_archive_subposts_parent
+      ON \(threadArchiveSubPostsTable)(thread_id, post_id, create_time_ms ASC, subpost_id ASC);
+    """
+
+  private static func migrateThreadArchives(_ db: OpaquePointer) throws {
+    try execute(db, threadArchiveDDL, version: 4)
   }
 
   private static func execute(_ db: OpaquePointer, _ sql: String, version: Int) throws {
@@ -743,7 +829,7 @@ final class TiebaSQLite: Sendable {
     );
     CREATE INDEX IF NOT EXISTS idx_visit_history_type_time
       ON visit_history(type, timestamp DESC, id DESC);
-    """
+    """ + "\n" + TiebaDatabaseSchema.threadArchiveDDL
 
   /// 库名 → 连接。
   private let connections = TiebaMutex<[String: TiebaSQLiteConnection]>([:])

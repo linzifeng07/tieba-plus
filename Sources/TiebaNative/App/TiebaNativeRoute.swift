@@ -161,6 +161,13 @@ public enum TiebaNativeRouteTable {
     // 我的收藏（原 src/app/threadstore.tsx）：store_list + 本地图片快照 + 取消收藏。
     case .threadstore:
       return TiebaThreadStoreViewController()
+    // 贴子存档列表 / 离线存档详情 / 存档楼中楼（默认关闭，设置中可开启）。
+    case .threadArchives:
+      return TiebaThreadArchiveListViewController()
+    case .threadArchive(let id):
+      return TiebaArchivedThreadViewController(threadId: id)
+    case .archivedSubposts(let threadId, let postId):
+      return TiebaArchivedSubpostsViewController(threadId: threadId, postId: postId)
     }
   }
 }

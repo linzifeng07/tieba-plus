@@ -78,6 +78,9 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
   private let target: TiebaReplyComposerTarget
   private let onSubmitted: (TiebaThreadActionAPI.ReplyResult) -> Void
 
+  private let backdropView = UIView()
+  private let sheetContainer = UIView()
+  private let grabberView = UIView()
   private let headerBar = UIView()
   private let cancelButton = UIButton(type: .system)
   private let titleLabel = UILabel()
@@ -88,6 +91,7 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
   private let textView = UITextView()
   private let placeholderLabel = UILabel()
   private let statusLabel = UILabel()
+  private var textViewHeightConstraint: NSLayoutConstraint?
 
   private let attachmentStrip = TiebaComposerAttachmentStripView()
   private var attachmentHeightConstraint: NSLayoutConstraint?
@@ -102,7 +106,13 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
   private let emoticonButton = UIButton(type: .system)
   private let disclaimerButton = UIButton(type: .system)
   private let countLabel = UILabel()
-  private var toolbarBottomConstraint: NSLayoutConstraint?
+  private let keyboardSpacer = UIView()
+  private var keyboardSpacerHeightConstraint: NSLayoutConstraint?
+  private var keyboardOverlapHeight: CGFloat = 0
+  private var isExpanded = false
+
+  private static let compactTextHeight: CGFloat = 104
+  private static let expandedTextHeight: CGFloat = 240
 
   private var selectedImageUris: [String] = []
   private var isSubmitting = false
@@ -114,13 +124,11 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
     self.target = target
     self.onSubmitted = onSubmitted
     super.init(nibName: nil, bundle: nil)
-    modalPresentationStyle = .pageSheet
-    if let sheet = sheetPresentationController {
-      sheet.detents = [.medium(), .large()]
-      sheet.selectedDetentIdentifier = .medium
-      sheet.prefersGrabberVisible = true
-      sheet.preferredCornerRadius = 28
-    }
+    // 使用自定义底部半窗（overFullScreen + 半透明遮罩 + 贴键盘底卡）：
+    // 彻底避免 UISheetPresentationController 在键盘弹出时自动顶成全屏，
+    // 让用户在回复时仍能清楚看到上半屏的原帖/评论上下文，且 iOS 14–26 表现完全一致。
+    modalPresentationStyle = .overFullScreen
+    modalTransitionStyle = .crossDissolve
   }
 
   @available(*, unavailable)
@@ -132,6 +140,13 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
     restoreDraft()
     observeKeyboard()
     updateSendState()
+  }
+
+  override func viewSafeAreaInsetsDidChange() {
+    super.viewSafeAreaInsetsDidChange()
+    if keyboardOverlapHeight <= 0 {
+      keyboardSpacerHeightConstraint?.constant = view.safeAreaInsets.bottom
+    }
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -148,10 +163,30 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
 
   private func buildUI() {
     let tint = TiebaChromeTheme.current.tint
-    view.backgroundColor = .systemBackground
+    view.backgroundColor = .clear
+
+    backdropView.translatesAutoresizingMaskIntoConstraints = false
+    backdropView.backgroundColor = UIColor.black.withAlphaComponent(0.36)
+    backdropView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(handleBackdropTap)))
+    view.addSubview(backdropView)
+
+    sheetContainer.translatesAutoresizingMaskIntoConstraints = false
+    sheetContainer.backgroundColor = .systemBackground
+    sheetContainer.layer.cornerRadius = 22
+    sheetContainer.layer.cornerCurve = .continuous
+    sheetContainer.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+    sheetContainer.clipsToBounds = true
+    view.addSubview(sheetContainer)
+
+    grabberView.translatesAutoresizingMaskIntoConstraints = false
+    grabberView.backgroundColor = .tertiaryLabel.withAlphaComponent(0.55)
+    grabberView.layer.cornerRadius = 2.5
+    sheetContainer.addSubview(grabberView)
 
     headerBar.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(headerBar)
+    let headerPan = UIPanGestureRecognizer(target: self, action: #selector(handleHeaderPan(_:)))
+    headerBar.addGestureRecognizer(headerPan)
+    sheetContainer.addSubview(headerBar)
 
     cancelButton.setTitle("取消", for: .normal)
     cancelButton.titleLabel?.font = .systemFont(ofSize: 16, weight: .regular)
@@ -185,10 +220,12 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
     textView.font = .systemFont(ofSize: 16, weight: .regular)
     textView.textColor = .label
     textView.backgroundColor = .clear
-    textView.textContainerInset = UIEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
+    textView.textContainerInset = UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12)
+    textView.returnKeyType = .send
+    textView.enablesReturnKeyAutomatically = true
     textView.delegate = self
     textView.alwaysBounceVertical = true
-    view.addSubview(textView)
+    sheetContainer.addSubview(textView)
 
     placeholderLabel.translatesAutoresizingMaskIntoConstraints = false
     placeholderLabel.text = target.placeholderText
@@ -201,7 +238,7 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
     statusLabel.font = .systemFont(ofSize: 12, weight: .medium)
     statusLabel.textColor = .secondaryLabel
     statusLabel.isHidden = true
-    view.addSubview(statusLabel)
+    sheetContainer.addSubview(statusLabel)
 
     attachmentStrip.translatesAutoresizingMaskIntoConstraints = false
     attachmentStrip.onRemove = { [weak self] index in
@@ -210,18 +247,22 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
       self.syncAttachments()
       self.updateSendState()
     }
-    view.addSubview(attachmentStrip)
+    sheetContainer.addSubview(attachmentStrip)
 
     emoticonStrip.translatesAutoresizingMaskIntoConstraints = false
     emoticonStrip.isHidden = true
     emoticonStrip.onSelect = { [weak self] name in
       self?.insertEmoticon(name: name)
     }
-    view.addSubview(emoticonStrip)
+    sheetContainer.addSubview(emoticonStrip)
 
     toolbar.translatesAutoresizingMaskIntoConstraints = false
     toolbar.backgroundColor = .secondarySystemBackground
-    view.addSubview(toolbar)
+    sheetContainer.addSubview(toolbar)
+
+    keyboardSpacer.translatesAutoresizingMaskIntoConstraints = false
+    keyboardSpacer.backgroundColor = .secondarySystemBackground
+    sheetContainer.addSubview(keyboardSpacer)
 
     toolbarHairline.translatesAutoresizingMaskIntoConstraints = false
     toolbarHairline.backgroundColor = .separator
@@ -272,18 +313,41 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
     countLabel.textColor = .secondaryLabel
     toolbar.addSubview(countLabel)
 
+    let textHeight = textView.heightAnchor.constraint(equalToConstant: Self.compactTextHeight)
+    textHeight.priority = .defaultHigh
+    textViewHeightConstraint = textHeight
+
     let attachHeight = attachmentStrip.heightAnchor.constraint(equalToConstant: 0)
     attachmentHeightConstraint = attachHeight
     let emoHeight = emoticonStrip.heightAnchor.constraint(equalToConstant: 0)
     emoticonHeightConstraint = emoHeight
-    let bottom = toolbar.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor)
-    toolbarBottomConstraint = bottom
+    let spacerHeight = keyboardSpacer.heightAnchor.constraint(equalToConstant: view.safeAreaInsets.bottom)
+    keyboardSpacerHeightConstraint = spacerHeight
+
+    let sheetWidth = sheetContainer.widthAnchor.constraint(equalTo: view.widthAnchor)
+    sheetWidth.priority = .defaultHigh
 
     NSLayoutConstraint.activate([
-      headerBar.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 6),
-      headerBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      headerBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      headerBar.heightAnchor.constraint(equalToConstant: 48),
+      backdropView.topAnchor.constraint(equalTo: view.topAnchor),
+      backdropView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      backdropView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      backdropView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+
+      sheetContainer.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      sheetWidth,
+      sheetContainer.widthAnchor.constraint(lessThanOrEqualToConstant: 620),
+      sheetContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      sheetContainer.topAnchor.constraint(greaterThanOrEqualTo: view.safeAreaLayoutGuide.topAnchor, constant: 48),
+
+      grabberView.topAnchor.constraint(equalTo: sheetContainer.topAnchor, constant: 8),
+      grabberView.centerXAnchor.constraint(equalTo: sheetContainer.centerXAnchor),
+      grabberView.widthAnchor.constraint(equalToConstant: 36),
+      grabberView.heightAnchor.constraint(equalToConstant: 5),
+
+      headerBar.topAnchor.constraint(equalTo: grabberView.bottomAnchor, constant: 4),
+      headerBar.leadingAnchor.constraint(equalTo: sheetContainer.leadingAnchor),
+      headerBar.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor),
+      headerBar.heightAnchor.constraint(equalToConstant: 44),
 
       cancelButton.leadingAnchor.constraint(equalTo: headerBar.leadingAnchor, constant: 16),
       cancelButton.centerYAnchor.constraint(equalTo: headerBar.centerYAnchor),
@@ -305,32 +369,39 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
       headerHairline.heightAnchor.constraint(equalToConstant: 1 / max(traitCollection.displayScale, 1)),
 
       textView.topAnchor.constraint(equalTo: headerBar.bottomAnchor),
-      textView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      textView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-      textView.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -4),
+      textView.leadingAnchor.constraint(equalTo: sheetContainer.leadingAnchor),
+      textView.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor),
+      textView.heightAnchor.constraint(greaterThanOrEqualToConstant: 72),
+      textHeight,
+      textView.bottomAnchor.constraint(equalTo: statusLabel.topAnchor, constant: -2),
 
-      placeholderLabel.topAnchor.constraint(equalTo: textView.topAnchor, constant: 12),
+      placeholderLabel.topAnchor.constraint(equalTo: textView.topAnchor, constant: 10),
       placeholderLabel.leadingAnchor.constraint(equalTo: textView.leadingAnchor, constant: 17),
-      placeholderLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -17),
+      placeholderLabel.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor, constant: -17),
 
-      statusLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-      statusLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-      statusLabel.bottomAnchor.constraint(equalTo: attachmentStrip.topAnchor, constant: -4),
+      statusLabel.leadingAnchor.constraint(equalTo: sheetContainer.leadingAnchor, constant: 16),
+      statusLabel.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor, constant: -16),
+      statusLabel.bottomAnchor.constraint(equalTo: attachmentStrip.topAnchor, constant: -2),
 
-      attachmentStrip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      attachmentStrip.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      attachmentStrip.leadingAnchor.constraint(equalTo: sheetContainer.leadingAnchor),
+      attachmentStrip.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor),
       attachmentStrip.bottomAnchor.constraint(equalTo: emoticonStrip.topAnchor),
       attachHeight,
 
-      emoticonStrip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      emoticonStrip.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      emoticonStrip.leadingAnchor.constraint(equalTo: sheetContainer.leadingAnchor),
+      emoticonStrip.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor),
       emoticonStrip.bottomAnchor.constraint(equalTo: toolbar.topAnchor),
       emoHeight,
 
-      toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-      toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      toolbar.leadingAnchor.constraint(equalTo: sheetContainer.leadingAnchor),
+      toolbar.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor),
       toolbar.heightAnchor.constraint(equalToConstant: 44),
-      bottom,
+      toolbar.bottomAnchor.constraint(equalTo: keyboardSpacer.topAnchor),
+
+      keyboardSpacer.leadingAnchor.constraint(equalTo: sheetContainer.leadingAnchor),
+      keyboardSpacer.trailingAnchor.constraint(equalTo: sheetContainer.trailingAnchor),
+      keyboardSpacer.bottomAnchor.constraint(equalTo: sheetContainer.bottomAnchor),
+      spacerHeight,
 
       toolbarHairline.topAnchor.constraint(equalTo: toolbar.topAnchor),
       toolbarHairline.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
@@ -369,11 +440,56 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
           let endFrame = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue
     else { return }
     let localFrame = view.convert(endFrame, from: nil)
-    let overlap = max(0, view.bounds.maxY - localFrame.minY - view.safeAreaInsets.bottom)
+    let overlap = max(0, view.bounds.maxY - localFrame.minY)
+    keyboardOverlapHeight = overlap
+    let targetHeight = overlap > 0 ? overlap : view.safeAreaInsets.bottom
     let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
-    toolbarBottomConstraint?.constant = -overlap
-    UIView.animate(withDuration: duration) {
+    let curveRaw = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
+    keyboardSpacerHeightConstraint?.constant = targetHeight
+    UIView.animate(
+      withDuration: duration,
+      delay: 0,
+      options: [UIView.AnimationOptions(rawValue: curveRaw << 16), .beginFromCurrentState]
+    ) {
       self.view.layoutIfNeeded()
+    }
+  }
+
+  @objc private func handleBackdropTap() {
+    guard !isSubmitting else { return }
+    handleCancel()
+  }
+
+  @objc private func handleHeaderPan(_ gesture: UIPanGestureRecognizer) {
+    let translation = gesture.translation(in: view)
+    let velocity = gesture.velocity(in: view)
+    switch gesture.state {
+    case .changed:
+      if translation.y > 0 {
+        sheetContainer.transform = CGAffineTransform(translationX: 0, y: translation.y * 0.7)
+      }
+    case .ended, .cancelled:
+      if translation.y > 80 || velocity.y > 600 {
+        handleCancel()
+      } else if translation.y < -50 || velocity.y < -500 {
+        isExpanded = true
+        textViewHeightConstraint?.constant = Self.expandedTextHeight
+        UIView.animate(withDuration: 0.22) {
+          self.sheetContainer.transform = .identity
+          self.view.layoutIfNeeded()
+        }
+      } else {
+        if isExpanded && translation.y > 30 {
+          isExpanded = false
+          textViewHeightConstraint?.constant = Self.compactTextHeight
+        }
+        UIView.animate(withDuration: 0.22) {
+          self.sheetContainer.transform = .identity
+          self.view.layoutIfNeeded()
+        }
+      }
+    default:
+      break
     }
   }
 
@@ -381,6 +497,24 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
 
   func textViewDidChange(_ textView: UITextView) {
     updateSendState()
+  }
+
+  func textView(
+    _ textView: UITextView,
+    shouldChangeTextIn range: NSRange,
+    replacementText text: String
+  ) -> Bool {
+    guard text == "\n" else { return true }
+    // 输入法组词中（如拼音候选未上屏）按回车应交给输入法确认，不提前发送。
+    if textView.markedTextRange != nil {
+      return true
+    }
+    guard !isSubmitting else { return false }
+    let trimmed = (textView.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    if !trimmed.isEmpty || !selectedImageUris.isEmpty {
+      handleSend()
+    }
+    return false
   }
 
   private func updateSendState() {
@@ -392,6 +526,13 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
     sendButton.alpha = isSubmitting ? 0 : (hasPayload ? 1 : 0.45)
     photoButton.isEnabled = !isSubmitting && selectedImageUris.count < target.maxImageCount
     emoticonButton.isEnabled = !isSubmitting
+    let shouldAutoEnableReturn = selectedImageUris.isEmpty
+    if textView.enablesReturnKeyAutomatically != shouldAutoEnableReturn {
+      textView.enablesReturnKeyAutomatically = shouldAutoEnableReturn
+      if textView.isFirstResponder {
+        textView.reloadInputViews()
+      }
+    }
     countLabel.text = "\(text.count) 字" + (selectedImageUris.isEmpty ? "" : " · \(selectedImageUris.count) 图")
   }
 
@@ -409,6 +550,7 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
 
   @objc private func handleCancel() {
     saveDraftIfNeeded()
+    view.endEditing(true)
     dismiss(animated: true)
   }
 

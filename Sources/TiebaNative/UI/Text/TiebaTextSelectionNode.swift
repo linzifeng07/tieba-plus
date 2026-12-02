@@ -588,11 +588,22 @@ public final class TiebaTextSelectionNode: UIView {
     }
 
     private func dismissSelection() {
+        if self.currentRange != nil {
+            self.lastSelectionDismissTime = CACurrentMediaTime()
+        }
         self.currentRange = nil
         self.recognizer?.isSelecting = false
         self.updateSelection(range: nil, animateIn: false)
         self.dismissMenu?()
     }
+
+    /// 当前是否正处于文本选择态（用于避免点空白取消选区时误触发评论轻点回复）。
+    public var isSelectionActive: Bool {
+        self.currentRange != nil
+    }
+
+    /// 最近一次收起选区的时间戳（秒，CACurrentMediaTime）。
+    public private(set) var lastSelectionDismissTime: CFTimeInterval = 0
 
     /// 外部要求收选择（例如列表开始滚动、页面切走）。
     public func cancelSelection() {

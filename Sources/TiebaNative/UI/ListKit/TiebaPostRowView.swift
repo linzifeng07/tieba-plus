@@ -65,6 +65,7 @@ final class TiebaPostRowView: UIView {
   private let lzLabel = UILabel()
   private let floorLabel = UILabel()
   private let hotLabel = UILabel()
+  private let deletedLabel = UILabel()
   private let likeIcon = UIImageView()
   private let likeLabel = UILabel()
   private let menuButton = UIButton(type: .system)
@@ -84,6 +85,8 @@ final class TiebaPostRowView: UIView {
   private var pressedLink: (url: String, displayText: String)?
   /// 链接按压识别器（delegate 判据要用到它：只按在链接上才成立）。
   private var linkPressRecognizer: UILongPressGestureRecognizer?
+  /// 评论整行轻点回复识别器（只对 .reply 生效，且避开正文选择层与交互按钮/媒体）。
+  private var rowReplyTapRecognizer: UITapGestureRecognizer?
   private var selectionMenu: UIMenu?
   private var selectionMenuInteraction: UIEditMenuInteraction?
   /// 主贴标题的长按菜单（标题是 UILabel，不走正文的 TextNode 选择层，单独挂一套）。
@@ -214,6 +217,7 @@ final class TiebaPostRowView: UIView {
     lzLabel.font = TiebaPostRowLayout.lzFont
     floorLabel.font = TiebaPostRowLayout.lzFont
     hotLabel.font = TiebaPostRowLayout.lzFont
+    deletedLabel.font = TiebaPostRowLayout.lzFont
     likeLabel.font = TiebaPostRowLayout.actionFont
     nameLabel.numberOfLines = plan.nameMaxLines
     nameLabel.lineBreakMode = plan.nameMaxLines == 0
@@ -275,6 +279,13 @@ final class TiebaPostRowView: UIView {
       hotLabel.textColor = model.palette.text
       hotLabel.backgroundColor = .tertiarySystemFill
       hotLabel.accessibilityLabel = "高赞回复"
+    }
+    deletedLabel.isHidden = plan.deletedFrame == nil
+    if let frame = plan.deletedFrame {
+      deletedLabel.frame = frame
+      deletedLabel.textColor = .systemRed
+      deletedLabel.backgroundColor = UIColor.systemRed.withAlphaComponent(0.14)
+      deletedLabel.accessibilityLabel = "原贴已删除"
     }
 
     likeIcon.frame = plan.likeIconFrame
@@ -390,6 +401,8 @@ final class TiebaPostRowView: UIView {
     floorLabel.backgroundColor = .tertiarySystemFill
     hotLabel.textColor = palette.text
     hotLabel.backgroundColor = .tertiarySystemFill
+    deletedLabel.textColor = .systemRed
+    deletedLabel.backgroundColor = UIColor.systemRed.withAlphaComponent(0.14)
     applyPostRowSurface()
     // 楼中楼正文颜色同样烘在 attributed 里（palette.text），与主贴正文一致。
     subPostsMoreLabel.textColor = palette.primary
@@ -438,6 +451,7 @@ final class TiebaPostRowView: UIView {
     TiebaInteractiveMotion.reset(likeLabel)
     floorLabel.isHidden = true
     hotLabel.isHidden = true
+    deletedLabel.isHidden = true
     cardView.layer.shadowOpacity = 0
     cardView.layer.shadowPath = nil
     imageScrollView.contentOffset = .zero
@@ -533,7 +547,7 @@ final class TiebaPostRowView: UIView {
     metaLabel.numberOfLines = 2
     metaLabel.font = TiebaPostRowLayout.metaFont
     addSubview(metaLabel)
-    for label in [levelLabel, lzLabel, floorLabel, hotLabel] {
+    for label in [levelLabel, lzLabel, floorLabel, hotLabel, deletedLabel] {
       label.textAlignment = .center
       label.layer.cornerRadius = 4
       label.layer.cornerCurve = .continuous
@@ -548,6 +562,9 @@ final class TiebaPostRowView: UIView {
     hotLabel.font = TiebaPostRowLayout.lzFont
     hotLabel.text = "高赞"
     hotLabel.isHidden = true
+    deletedLabel.font = TiebaPostRowLayout.lzFont
+    deletedLabel.text = "已删除"
+    deletedLabel.isHidden = true
     addSubview(likeIcon)
     likeIcon.isAccessibilityElement = false
     likeLabel.font = TiebaPostRowLayout.actionFont
@@ -703,6 +720,11 @@ final class TiebaPostRowView: UIView {
     sortButton.showsMenuAsPrimaryAction = true
     addSubview(seeLzButton)
     addSubview(sortButton)
+    let rowReplyTap = UITapGestureRecognizer(target: self, action: #selector(handleRowReplyTap(_:)))
+    rowReplyTap.cancelsTouchesInView = false
+    rowReplyTap.delegate = self
+    addGestureRecognizer(rowReplyTap)
+    rowReplyTapRecognizer = rowReplyTap
     installPressFeedback()
     installPointerInteractions()
   }
@@ -1294,9 +1316,11 @@ final class TiebaPostRowView: UIView {
   @objc private func handleMenu() {
     TiebaSceneHaptics.fire("sheet-present")
     let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-    sheet.addAction(UIAlertAction(title: "回复", style: .default) { [weak self] _ in
-      self?.onEvent?(.reply)
-    })
+    if model?.allowsTapToReply != false {
+      sheet.addAction(UIAlertAction(title: "回复", style: .default) { [weak self] _ in
+        self?.onEvent?(.reply)
+      })
+    }
     sheet.addAction(UIAlertAction(title: "复制内容", style: .default) { [weak self] _ in
       self?.onEvent?(.copyContent)
     })
@@ -1418,11 +1442,31 @@ final class TiebaPostPillButton: UIButton {
 // 伪装链接确认仍走 TiebaTextLinkSafety —— 与旧 UITextView 路径同一套判据。
 
 extension TiebaPostRowView {
-  /// 轻点：命中链接就打开；点在普通文字上什么也不做（选择层自己收选择）。
+  /// 轻点：命中链接就打开；评论行（.reply）轻点非链接正文直接调起回复窗口（正在选词或刚取消选区除外）。
   @objc private func handleTextTap(_ recognizer: UITapGestureRecognizer) {
     let point = recognizer.location(in: textNode)
-    guard let link = linkAttribute(at: point) else { return }
-    openLink(url: link.url, displayText: link.displayText)
+    if let link = linkAttribute(at: point) {
+      openLink(url: link.url, displayText: link.displayText)
+      return
+    }
+    guard model?.plan.role == .reply else { return }
+    if textSelectionNode?.isSelectionActive == true { return }
+    if let selection = textSelectionNode, CACurrentMediaTime() - selection.lastSelectionDismissTime <= 0.25 {
+      return
+    }
+    triggerCommentTapReply()
+  }
+
+  /// 评论行除正文与交互按钮外的空白/头部区域轻点：同样直接调起回复窗口。
+  @objc private func handleRowReplyTap(_ recognizer: UITapGestureRecognizer) {
+    guard recognizer.state == .ended else { return }
+    triggerCommentTapReply()
+  }
+
+  private func triggerCommentTapReply() {
+    guard let model, model.plan.role == .reply, model.allowsTapToReply else { return }
+    TiebaSceneHaptics.fire("press")
+    onEvent?(.reply)
   }
 
   /// 按住链接：出跨行高亮（拖动时跟着换成手指下的那条），抬手才打开；取消/移开立即收高亮。
@@ -1579,8 +1623,59 @@ extension TiebaPostRowView: UIGestureRecognizerDelegate {
   // `UIView` 自己就声明了 `gestureRecognizerShouldBegin`（UIKit 给的默认实现），
   // 子类扩展里再声明同名方法必须写 `override`，否则 Swift 6 直接报错。
   override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-    guard recognizer === linkPressRecognizer else { return true }
-    return linkAttribute(at: recognizer.location(in: textNode)) != nil
+    if recognizer === linkPressRecognizer {
+      return linkAttribute(at: recognizer.location(in: textNode)) != nil
+    }
+    if recognizer === rowReplyTapRecognizer {
+      guard let model, model.plan.role == .reply, model.allowsTapToReply else { return false }
+      if textSelectionNode?.isSelectionActive == true { return false }
+      if let selection = textSelectionNode, CACurrentMediaTime() - selection.lastSelectionDismissTime <= 0.25 {
+        return false
+      }
+      return true
+    }
+    return true
+  }
+
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    guard gestureRecognizer === rowReplyTapRecognizer else { return true }
+    guard let model, model.plan.role == .reply, model.allowsTapToReply else { return false }
+    if textSelectionNode?.isSelectionActive == true { return false }
+    if let selection = textSelectionNode, CACurrentMediaTime() - selection.lastSelectionDismissTime <= 0.25 {
+      return false
+    }
+    if let view = touch.view {
+      var cursor: UIView? = view
+      while let current = cursor, current !== self {
+        if current is UIControl
+          || current === textSelectionNode
+          || current === imageScrollView
+          || current === videoView
+          || current === audioView
+          || current === pollCardView
+          || current === titleLabel
+          || current === blockedTipView
+          || current === toolbarView
+        {
+          return false
+        }
+        cursor = current.superview
+      }
+    }
+    let point = touch.location(in: self)
+    if !avatarControl.isHidden,
+       avatarControl.hitFrame.offsetBy(dx: avatarControl.frame.minX, dy: avatarControl.frame.minY).contains(point)
+    {
+      return false
+    }
+    if !likeControl.isHidden, likeControl.frame.contains(point) { return false }
+    if !menuButton.isHidden, menuButton.frame.contains(point) { return false }
+    if !subPostsControl.isHidden, subPostsControl.frame.contains(point) { return false }
+    if !imageScrollView.isHidden, imageScrollView.frame.contains(point) { return false }
+    if let selection = textSelectionNode, !textNode.isHidden, selection.frame.contains(point) {
+      return false
+    }
+    return true
   }
 }
 
