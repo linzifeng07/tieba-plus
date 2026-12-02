@@ -6,6 +6,13 @@ final class TiebaAccountViewController: UIViewController {
   private let form = TiebaSettingsForm.makeForm()
   private var accounts: [TiebaAccount] = []
   private var currentUid = ""
+  private var sessionObserver: NSObjectProtocol?
+
+  isolated deinit {
+    if let sessionObserver {
+      NotificationCenter.default.removeObserver(sessionObserver)
+    }
+  }
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -16,17 +23,17 @@ final class TiebaAccountViewController: UIViewController {
     view.addSubview(form)
     TiebaSettingsForm.pin(form, in: view)
     reload()
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(sessionDidChange), name: TiebaSession.didChangeNotification, object: nil
-    )
+    sessionObserver = NotificationCenter.default.addObserver(
+      forName: TiebaSession.didChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated { self?.reload() }
+    }
   }
 
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
-    reload()
-  }
-
-  @objc private func sessionDidChange() {
     reload()
   }
 

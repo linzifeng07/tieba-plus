@@ -18,11 +18,14 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   private static let trustedHosts = [
     "tieba.baidu.com",
     "tiebac.baidu.com",
+    "c.tieba.baidu.com",
     "static.tieba.baidu.com",
     "tb1.bdstatic.com",
     "passport.baidu.com",
     "wappass.baidu.com",
     "wapp.baidu.com",
+    "verify.baidu.com",
+    "captcha.baidu.com",
     "tb.himg.baidu.com",
   ]
   private static let timeoutSeconds: TimeInterval = 60
@@ -89,6 +92,9 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   /// 挂起等 cookiesDidChange 的等待者：正常唤醒与取消放行都经
   /// resumeCookieWaiters（continuation 不能悬着，否则任务与页面互相持有）。
   private var cookieWaiters: [CheckedContinuation<Void, Never>] = []
+  /// 未决 JS 弹窗（alert/confirm/prompt）的兜底回调：页面关闭/释放前统一释放，
+  /// 防止 WebKit 因 completionHandler 未调用抛出 NSInternalInconsistencyException 闪退。
+  private var pendingJSPanelCancels: [UUID: () -> Void] = [:]
 
   init() {
     let configuration = WKWebViewConfiguration()
@@ -105,6 +111,14 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  isolated deinit {
+    cancelLoginTask()
+    timeoutTask?.cancel()
+    cancelPendingJSPanels()
+    webView.navigationDelegate = nil
+    webView.uiDelegate = nil
+  }
 
   // MARK: - 生命周期
 
@@ -165,31 +179,50 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   }
 
   private static func clearStaleAuthCookiesWithTimeout() async {
+    @MainActor
+    final class ClearGate {
+      private var continuation: CheckedContinuation<Void, Never>?
+      init(_ continuation: CheckedContinuation<Void, Never>) {
+        self.continuation = continuation
+      }
+      func finish() {
+        guard let cont = continuation else { return }
+        continuation = nil
+        cont.resume()
+      }
+    }
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-      var resumed = false
-      let finish: @MainActor () -> Void = {
-        guard !resumed else { return }
-        resumed = true
-        continuation.resume()
+      let gate = ClearGate(continuation)
+      let timeoutTask = Task { @MainActor in
+        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        gate.finish()
       }
       Task { @MainActor in
         await TiebaCookieStore.clearBaiduAuthCookiesInWebKit()
-        finish()
-      }
-      Task { @MainActor in
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        finish()
+        timeoutTask.cancel()
+        gate.finish()
       }
     }
   }
 
-  /// 页面被关闭（收起转场结束）：提取任务与超时安全网一起停——否则等待/失败提示
-  /// 与触觉会落到已关闭的页面上。
+  /// 页面被关闭（收起转场结束）：提取任务、超时安全网、未决 JS 弹窗回调与 WebView 代理
+  /// 一起清理——避免回调落到已关闭页面上或触发 WebKit completionHandler 异常。
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
     guard isBeingDismissed || presentingViewController == nil else { return }
     cancelLoginTask()
     timeoutTask?.cancel()
+    cancelPendingJSPanels()
+    webView.navigationDelegate = nil
+    webView.uiDelegate = nil
+  }
+
+  private func cancelPendingJSPanels() {
+    let cancels = Array(pendingJSPanelCancels.values)
+    pendingJSPanelCancels.removeAll()
+    for cancel in cancels {
+      cancel()
+    }
   }
 
   // MARK: - 底部安全说明
@@ -327,9 +360,16 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
     return !path.contains("captcha") && !path.contains("vcode") && !path.contains("passport")
   }
 
+  private static func isPassportOrVerificationURL(_ url: String) -> Bool {
+    url.contains("passport.baidu.com")
+      || url.contains("wappass.baidu.com")
+      || url.contains("verify.baidu.com")
+      || url.contains("captcha.baidu.com")
+  }
+
   private func handleNavigation(_ rawURL: String, didFinish: Bool = false) {
     let url = rawURL
-    if url.contains("passport.baidu.com") || url.contains("wappass.baidu.com") {
+    if Self.isPassportOrVerificationURL(url) {
       hasVisitedPassport = true
     }
     if isLoginRedirect(url) {
@@ -346,8 +386,7 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
         cancelLoginTask()
         loginTask = Task { @MainActor in await processLogin() }
       }
-    } else if phase == .loading,
-      url.contains("passport.baidu.com") || url.contains("wappass.baidu.com") {
+    } else if phase == .loading, Self.isPassportOrVerificationURL(url) {
       // 进入用户填表相位：applyPhase 停掉 .loading 那次计时且不再开新表（走查 D14-1）。
       phase = .idle
     }
@@ -569,6 +608,7 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   }
 
   private func handleClose() {
+    cancelPendingJSPanels()
     // router.back()：登录页是上推表单，dismiss 即回原页面；栈底兜底切「我的」。
     if !TiebaNavigator.shared.goBack() {
       TiebaNavigator.shared.selectTab(3)
@@ -650,22 +690,55 @@ extension TiebaLoginViewController: WKNavigationDelegate {
   }
 
   func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+    let nsError = error as NSError
+    if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return }
+    if nsError.domain == "WebKitErrorDomain", nsError.code == 101 || nsError.code == 102 { return }
     guard !loginProcessed else { return }
     phase = .error("页面加载失败，请检查网络连接后重试")
   }
+
+  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    guard !loginProcessed else { return }
+    phase = .loading
+    startTimeout()
+    webView.reload()
+  }
 }
 
-// MARK: - WKUIDelegate（通行证页的 alert/confirm/prompt；文案与旧包一致）
+// MARK: - WKUIDelegate（通行证页的弹窗/alert/confirm/prompt；文案与旧包一致）
 
 extension TiebaLoginViewController: WKUIDelegate {
+  /// 百度通行证短信验证/安全验证偶发通过 target="_blank" / window.open 打开验证页，
+  /// 在可信域名内就地加载，防止弹窗白屏或卡死。
+  func webView(
+    _ webView: WKWebView,
+    createWebViewWith configuration: WKWebViewConfiguration,
+    for navigationAction: WKNavigationAction,
+    windowFeatures: WKWindowFeatures
+  ) -> WKWebView? {
+    if navigationAction.targetFrame == nil,
+      let url = navigationAction.request.url?.absoluteString,
+      Self.isTrustedLoginURL(url)
+    {
+      webView.load(navigationAction.request)
+    }
+    return nil
+  }
+
   func webView(
     _ webView: WKWebView,
     runJavaScriptAlertPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor () -> Void
+    completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
-    presentJavaScriptPanel(message: message) { alert in
-      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in completionHandler() })
+    let token = UUID()
+    let guardBox = TiebaWebJSPanelGuard<Void>(
+      fallback: (),
+      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
+      handler: completionHandler
+    )
+    presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
+      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in guardBox.finish(()) })
     }
   }
 
@@ -673,11 +746,17 @@ extension TiebaLoginViewController: WKUIDelegate {
     _ webView: WKWebView,
     runJavaScriptConfirmPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor (Bool) -> Void
+    completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
-    presentJavaScriptPanel(message: message) { alert in
-      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in completionHandler(true) })
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+    let token = UUID()
+    let guardBox = TiebaWebJSPanelGuard<Bool>(
+      fallback: false,
+      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
+      handler: completionHandler
+    )
+    presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
+      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in guardBox.finish(true) })
+      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in guardBox.finish(false) })
     }
   }
 
@@ -686,30 +765,55 @@ extension TiebaLoginViewController: WKUIDelegate {
     runJavaScriptTextInputPanelWithPrompt prompt: String,
     defaultText: String?,
     initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor (String?) -> Void
+    completionHandler: @escaping @MainActor @Sendable (String?) -> Void
   ) {
-    presentJavaScriptPanel(message: prompt) { alert in
+    let token = UUID()
+    let guardBox = TiebaWebJSPanelGuard<String?>(
+      fallback: nil,
+      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
+      handler: completionHandler
+    )
+    presentJavaScriptPanel(token: token, message: prompt, cancel: { guardBox.cancel() }) { alert in
       alert.addTextField { textField in textField.text = defaultText }
       alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
-        completionHandler(alert.textFields?.last?.text)
+        guardBox.finish(alert.textFields?.last?.text)
       })
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
+      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in guardBox.finish(nil) })
     }
   }
 
-  private func presentJavaScriptPanel(message: String, actions: @escaping (UIAlertController) -> Void) {
+  private func presentJavaScriptPanel(
+    token: UUID,
+    message: String,
+    cancel: @escaping () -> Void,
+    actions: (UIAlertController) -> Void
+  ) {
+    guard !isBeingDismissed, viewIfLoaded?.window != nil else {
+      cancel()
+      return
+    }
+    let presenter = TiebaTopViewController.find() ?? self
+    guard presenter.viewIfLoaded?.window != nil,
+      !presenter.isBeingDismissed,
+      !presenter.isBeingPresented,
+      presenter.presentedViewController == nil
+    else {
+      cancel()
+      return
+    }
+    pendingJSPanelCancels[token] = cancel
     let alert = UIAlertController(title: "", message: message, preferredStyle: .alert)
     actions(alert)
-    (TiebaTopViewController.find() ?? self).present(alert, animated: true)
+    presenter.present(alert, animated: true)
   }
 }
 
 // MARK: - WKHTTPCookieStore 变更观察者
 
-/// CookieStore 变更驱动（协议本身是 WK_SWIFT_UI_ACTOR，回调恒在主 actor）：
+/// CookieStore 变更驱动：防御性标注 nonisolated 并经 `onMain` 切回主线程，
+/// 避免个别 iOS 版本 WebKit 在非主线程回调时触发 Swift 6 主线程隔离陷阱。
 /// ⚠️ 协议文档明确"观察者不被 store 持有"，宿主必须强持有（见 cookieObserver）。
-@MainActor
-private final class TiebaLoginCookieObserver: NSObject, WKHTTPCookieStoreObserver {
+private final class TiebaLoginCookieObserver: NSObject, WKHTTPCookieStoreObserver, @unchecked Sendable {
   private let onChange: @MainActor @Sendable () -> Void
 
   init(onChange: @escaping @MainActor @Sendable () -> Void) {
@@ -717,7 +821,8 @@ private final class TiebaLoginCookieObserver: NSObject, WKHTTPCookieStoreObserve
     super.init()
   }
 
-  func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
-    onChange()
+  nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
+    let callback = onChange
+    onMain { callback() }
   }
 }

@@ -99,6 +99,9 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
   private var historyFraction: CGFloat = 0
   private var historyAnimator: TiebaDisplayLinkAnimator?
   private var lastAppliedLoginState: Bool?
+  /// 记录上次状态项（Self.stateItemID）承载的是登录态（stateView）还是未登录态（welcomeView），
+  /// 登录态切换时若仍停留在状态项，强制 reload 使其切换宿主视图。
+  private var lastHostedStateLoggedIn: Bool?
   /// 首个同步**不播动画**（首屏数据落地时的高度与改前逐值相同，只是此后不再是硬切）。
   private var historyFractionSynced = false
 
@@ -157,13 +160,15 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      guard let self else { return }
-      TiebaUserAPI.refreshLoginSnapshot()
-      hasLoadedOnce = false
-      applyLoginState(animated: true)
-      loadFollowedForums(force: true)
-      loadRecentForums()
-      applySignButton()
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        TiebaUserAPI.refreshLoginSnapshot()
+        self.hasLoadedOnce = false
+        self.applyLoginState(animated: true)
+        self.loadFollowedForums(force: true)
+        self.loadRecentForums()
+        self.applySignButton()
+      }
     }
     // 设置页改这两个键时本页可能就在屏/在栈里：订阅广播即时生效（列表列数、
     // 历史吧行不等到下次 viewWillAppear）。
@@ -1099,7 +1104,14 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
     if activeState != nil {
       // 有状态就是"列表里只有状态这一项"：列表保持可见（下拉刷新因此始终可达）。
       snapshot.appendItems([Self.stateItemID], toSection: "main")
+      if dataSource?.snapshot().itemIdentifiers == [Self.stateItemID],
+        lastHostedStateLoggedIn != isLoggedIn
+      {
+        snapshot.reloadItems([Self.stateItemID])
+      }
+      lastHostedStateLoggedIn = isLoggedIn
     } else {
+      lastHostedStateLoggedIn = nil
       snapshot.appendItems(displayedForums.map(\.forumId), toSection: "main")
       if snapshot.itemIdentifiers.isEmpty == false,
         snapshot.itemIdentifiers == dataSource?.snapshot().itemIdentifiers

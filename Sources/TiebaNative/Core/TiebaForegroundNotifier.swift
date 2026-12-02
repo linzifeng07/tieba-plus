@@ -91,7 +91,9 @@ final class TiebaForegroundNotifier {
         return
       }
       self.refreshTabBadge()
-      NotificationCenter.default.post(name: TiebaMessageAPI.countsDidUpdateNotification, object: nil)
+      onMain {
+        NotificationCenter.default.post(name: TiebaMessageAPI.countsDidUpdateNotification, object: nil)
+      }
     }
   }
 

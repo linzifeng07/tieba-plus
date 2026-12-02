@@ -55,7 +55,7 @@ nonisolated enum TiebaIMCrypto {
       throw TiebaIMCryptoError.invalidPublicKey
     }
     // iOS SecKeyCreateWithData 要求剥离 24 字节 SPKI 头后的 PKCS#1 RSAPublicKey DER。
-    let pkcs1 = spki.subdata(in: 24..<spki.count)
+    let pkcs1 = spki.subdata(in: (spki.startIndex + 24)..<spki.endIndex)
     let attributes: [CFString: Any] = [
       kSecAttrKeyType: kSecAttrKeyTypeRSA,
       kSecAttrKeyClass: kSecAttrKeyClassPublic,
@@ -147,7 +147,7 @@ nonisolated enum TiebaIMCrypto {
     let flag = frame[frame.startIndex]
     let cmd = readUInt32BE(frame, offset: 1)
     let reqId = readUInt32BE(frame, offset: 5)
-    var body = frame.subdata(in: 9..<frame.count)
+    var body = frame.subdata(in: (frame.startIndex + 9)..<frame.endIndex)
 
     if (flag & 0x80) != 0 {
       guard let aesKey else { throw TiebaIMCryptoError.missingAESKey }

@@ -58,6 +58,15 @@ enum TiebaSession {
   /// 登录态变化（登录/切号/登出/删号）。原生消费方可观察；JS 侧内存态不随之更新。
   static let didChangeNotification = Notification.Name("TiebaSessionDidChange")
 
+  /// 统一在主线程投递会话变更通知：`activate` / `logout` / `refreshProfile` 为
+  /// `nonisolated async`，await 后运行在协作后台线程池，直接 post 会触发无
+  /// `queue: .main` 观察者的 UIKit/Swift 6 隔离崩溃。
+  private static func postDidChange() {
+    onMain {
+      NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    }
+  }
+
   private static let activeIdKey = "@tiebalite:active_id"
   private static let accountListKey = "@tiebalite:account_list"
   private static let accountPrefix = "@tiebalite:account:"
@@ -219,7 +228,7 @@ enum TiebaSession {
     saveProfileCache(account)
     // 换号清关注吧缓存（内存 + 磁盘，缓存不分账号，不清会短时串号）。
     TiebaFollowedForums.invalidate()
-    NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    postDidChange()
     return account
   }
 
@@ -242,7 +251,7 @@ enum TiebaSession {
     }
     TiebaBackgroundSnapshot.shared.clear()
     TiebaFollowedForums.invalidate()
-    NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    postDidChange()
     return nil
   }
 
@@ -257,7 +266,7 @@ enum TiebaSession {
   static func deleteAccount(uid: String) {
     guard !uid.isEmpty else { return }
     deleteAccountData(uid: uid)
-    NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    postDidChange()
   }
 
   // MARK: - tbs
@@ -306,10 +315,10 @@ enum TiebaSession {
       throw TiebaForumAPIError.invalidResponse
     }
     if let code = TiebaJSON.int(body, "error_code"), code != 0 {
-      throw TiebaForumAPIError.api(code: Int32(code), message: TiebaJSON.string(body, "error_msg") ?? "")
+      throw TiebaForumAPIError.api(code: Int32(clamping: code), message: TiebaJSON.string(body, "error_msg") ?? "")
     }
     if let code = TiebaJSON.int(body, "code"), code != 0 {
-      throw TiebaForumAPIError.api(code: Int32(code), message: TiebaJSON.string(body, "message") ?? "")
+      throw TiebaForumAPIError.api(code: Int32(clamping: code), message: TiebaJSON.string(body, "message") ?? "")
     }
     let nested = body["data"] as? [String: Any]
     let user = (body["user"] as? [String: Any]) ?? (nested?["user"] as? [String: Any]) ?? [:]
@@ -411,7 +420,7 @@ enum TiebaSession {
       return nil
     }
     saveProfileCache(account)
-    NotificationCenter.default.post(name: didChangeNotification, object: nil)
+    postDidChange()
     return account
   }
 
