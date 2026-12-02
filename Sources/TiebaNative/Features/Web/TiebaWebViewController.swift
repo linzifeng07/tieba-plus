@@ -596,37 +596,65 @@ extension TiebaWebViewController: WKNavigationDelegate {
 /// 保证 WebKit JS 弹窗（alert/confirm/prompt）的 `completionHandler` 严格只调用一次；
 /// 若承载弹窗的 VC 无法弹出、正在关闭或已被销毁，自动回落默认值，防止 WebKit 抛
 /// `NSInternalInconsistencyException` 导致进程闪退。
-@MainActor
-final class TiebaWebJSPanelGuard<Value> {
-  private var handler: ((Value) -> Void)?
-  private let fallback: Value
-  private let onFinish: (() -> Void)?
+///
+/// 非泛型 + 普通 `deinit`：避免 Swift 6 Release `-O` 优化器 `EarlyPerfInliner` 在泛型
+/// `isolated deinit` 上触发编译器内部崩溃。
+final class TiebaWebJSPanelGuard: @unchecked Sendable {
+  private let lock = NSLock()
+  private var onFinish: (@MainActor @Sendable () -> Void)?
+  private var fallbackAction: (@MainActor @Sendable () -> Void)?
+  private var finished = false
 
   init(
-    fallback: Value,
-    onFinish: (() -> Void)? = nil,
-    handler: @escaping (Value) -> Void
+    onFinish: @escaping @MainActor @Sendable () -> Void,
+    fallback: @escaping @MainActor @Sendable () -> Void
   ) {
-    self.fallback = fallback
     self.onFinish = onFinish
-    self.handler = handler
+    self.fallbackAction = fallback
   }
 
-  func finish(_ value: Value) {
-    guard let handler else { return }
-    self.handler = nil
-    onFinish?()
-    handler(value)
+  func finish(performing action: @escaping @MainActor @Sendable () -> Void) {
+    let cleanup: (@MainActor @Sendable () -> Void)? = lock.withLock {
+      guard !finished else { return nil }
+      finished = true
+      fallbackAction = nil
+      let done = onFinish
+      onFinish = nil
+      return done
+    }
+    guard let cleanup else { return }
+    onMain {
+      cleanup()
+      action()
+    }
   }
 
   func cancel() {
-    finish(fallback)
+    let actions: (done: (@MainActor @Sendable () -> Void), fallback: (@MainActor @Sendable () -> Void))? = lock.withLock {
+      guard !finished, let fallback = fallbackAction, let done = onFinish else { return nil }
+      finished = true
+      fallbackAction = nil
+      onFinish = nil
+      return (done, fallback)
+    }
+    guard let actions else { return }
+    onMain {
+      actions.done()
+      actions.fallback()
+    }
   }
 
-  isolated deinit {
-    if let handler {
-      self.handler = nil
-      handler(fallback)
+  deinit {
+    let fallback: (@MainActor @Sendable () -> Void)? = lock.withLock {
+      guard !finished else { return nil }
+      finished = true
+      onFinish = nil
+      let action = fallbackAction
+      fallbackAction = nil
+      return action
+    }
+    if let fallback {
+      onMain { fallback() }
     }
   }
 }
@@ -639,13 +667,14 @@ extension TiebaWebViewController: WKUIDelegate {
     completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
     let token = UUID()
-    let guardBox = TiebaWebJSPanelGuard<Void>(
-      fallback: (),
+    let guardBox = TiebaWebJSPanelGuard(
       onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      handler: completionHandler
+      fallback: { completionHandler() }
     )
     presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
-      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in guardBox.finish(()) })
+      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
+        guardBox.finish { completionHandler() }
+      })
     }
   }
 
@@ -656,14 +685,17 @@ extension TiebaWebViewController: WKUIDelegate {
     completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
     let token = UUID()
-    let guardBox = TiebaWebJSPanelGuard<Bool>(
-      fallback: false,
+    let guardBox = TiebaWebJSPanelGuard(
       onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      handler: completionHandler
+      fallback: { completionHandler(false) }
     )
     presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
-      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in guardBox.finish(true) })
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in guardBox.finish(false) })
+      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
+        guardBox.finish { completionHandler(true) }
+      })
+      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
+        guardBox.finish { completionHandler(false) }
+      })
     }
   }
 
@@ -675,18 +707,18 @@ extension TiebaWebViewController: WKUIDelegate {
     completionHandler: @escaping @MainActor @Sendable (String?) -> Void
   ) {
     let token = UUID()
-    let guardBox = TiebaWebJSPanelGuard<String?>(
-      fallback: nil,
+    let guardBox = TiebaWebJSPanelGuard(
       onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      handler: completionHandler
+      fallback: { completionHandler(nil) }
     )
     presentJavaScriptPanel(token: token, message: prompt, cancel: { guardBox.cancel() }) { alert in
       alert.addTextField { textField in textField.text = defaultText }
       alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
-        guardBox.finish(alert.textFields?.last?.text)
+        let value = alert.textFields?.last?.text
+        guardBox.finish { completionHandler(value) }
       })
       alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
-        guardBox.finish(nil)
+        guardBox.finish { completionHandler(nil) }
       })
     }
   }

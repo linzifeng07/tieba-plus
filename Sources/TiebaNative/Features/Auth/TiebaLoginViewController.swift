@@ -732,13 +732,14 @@ extension TiebaLoginViewController: WKUIDelegate {
     completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
     let token = UUID()
-    let guardBox = TiebaWebJSPanelGuard<Void>(
-      fallback: (),
+    let guardBox = TiebaWebJSPanelGuard(
       onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      handler: completionHandler
+      fallback: { completionHandler() }
     )
     presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
-      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in guardBox.finish(()) })
+      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
+        guardBox.finish { completionHandler() }
+      })
     }
   }
 
@@ -749,14 +750,17 @@ extension TiebaLoginViewController: WKUIDelegate {
     completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
     let token = UUID()
-    let guardBox = TiebaWebJSPanelGuard<Bool>(
-      fallback: false,
+    let guardBox = TiebaWebJSPanelGuard(
       onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      handler: completionHandler
+      fallback: { completionHandler(false) }
     )
     presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
-      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in guardBox.finish(true) })
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in guardBox.finish(false) })
+      alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
+        guardBox.finish { completionHandler(true) }
+      })
+      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
+        guardBox.finish { completionHandler(false) }
+      })
     }
   }
 
@@ -768,17 +772,19 @@ extension TiebaLoginViewController: WKUIDelegate {
     completionHandler: @escaping @MainActor @Sendable (String?) -> Void
   ) {
     let token = UUID()
-    let guardBox = TiebaWebJSPanelGuard<String?>(
-      fallback: nil,
+    let guardBox = TiebaWebJSPanelGuard(
       onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      handler: completionHandler
+      fallback: { completionHandler(nil) }
     )
     presentJavaScriptPanel(token: token, message: prompt, cancel: { guardBox.cancel() }) { alert in
       alert.addTextField { textField in textField.text = defaultText }
       alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
-        guardBox.finish(alert.textFields?.last?.text)
+        let value = alert.textFields?.last?.text
+        guardBox.finish { completionHandler(value) }
       })
-      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in guardBox.finish(nil) })
+      alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
+        guardBox.finish { completionHandler(nil) }
+      })
     }
   }
 
