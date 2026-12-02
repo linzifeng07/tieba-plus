@@ -12,27 +12,48 @@ import UIKit
 public final class TiebaNotFoundViewController: UIViewController, TiebaNativeScreen {
   public override func viewDidLoad() {
     super.viewDidLoad()
-    var config = UIContentUnavailableConfiguration.empty()
-    config.image = UIImage(systemName: "questionmark.folder")
-    config.text = "页面不存在"
-    config.secondaryText = "你访问的链接可能已失效或不存在"
+    if #available(iOS 17.0, *) {
+      var config = UIContentUnavailableConfiguration.empty()
+      config.image = UIImage(systemName: "questionmark.folder")
+      config.text = "页面不存在"
+      config.secondaryText = "你访问的链接可能已失效或不存在"
 
-    // 旧页面是 SwiftUI `.glassProminent` + `.capsule`，UIKit 对应 iOS 26 的
-    // Configuration.prominentGlass()（17 上退回经典 filled）。刻意不设 tintColor：
-    // 资源目录无 AccentColor，旧页面 accent 就是系统默认蓝，设成应用主色反而会变。
-    var button: UIButton.Configuration = if #available(iOS 26.0, *) { .prominentGlass() } else { .filled() }
-    button.title = "返回首页"
-    button.image = UIImage(systemName: "house")
-    button.imagePadding = 6
-    button.cornerStyle = .capsule
-    config.button = button
-    config.buttonProperties.primaryAction = UIAction { _ in
-      TiebaSceneHaptics.fire("press")
-      // ⚠️ 不能 replace('/')：原生路由表按路径段解析，'/' 没有对应条目，会再次
-      // 落回本页（无限套娃）。显式切 tab 0——selectTab 先把栈收敛回根屏，本页
-      // 随即被 pop。（与旧页面 router.selectTab(0) 走的是同一条原生入口。）
-      TiebaNavigator.shared.selectTab(0)
+      // 旧页面是 SwiftUI `.glassProminent` + `.capsule`，UIKit 对应 iOS 26 的
+      // Configuration.prominentGlass()（17 上退回经典 filled）。刻意不设 tintColor：
+      // 资源目录无 AccentColor，旧页面 accent 就是系统默认蓝，设成应用主色反而会变。
+      var button: UIButton.Configuration = if #available(iOS 26.0, *) { .prominentGlass() } else { .filled() }
+      button.title = "返回首页"
+      button.image = UIImage(systemName: "house")
+      button.imagePadding = 6
+      button.cornerStyle = .capsule
+      config.button = button
+      config.buttonProperties.primaryAction = UIAction { _ in
+        TiebaSceneHaptics.fire("press")
+        // ⚠️ 不能 replace('/')：原生路由表按路径段解析，'/' 没有对应条目，会再次
+        // 落回本页（无限套娃）。显式切 tab 0——selectTab 先把栈收敛回根屏，本页
+        // 随即被 pop。（与旧页面 router.selectTab(0) 走的是同一条原生入口。）
+        TiebaNavigator.shared.selectTab(0)
+      }
+      contentUnavailableConfiguration = config
+    } else {
+      let unavailableView = TiebaUnavailableView()
+      unavailableView.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(unavailableView)
+      NSLayoutConstraint.activate([
+        unavailableView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+        unavailableView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+        unavailableView.topAnchor.constraint(equalTo: view.topAnchor),
+        unavailableView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      ])
+      unavailableView.showEmpty(
+        image: "questionmark.folder",
+        text: "页面不存在",
+        secondaryText: "你访问的链接可能已失效或不存在",
+        buttonTitle: "返回首页",
+        buttonImage: "house"
+      ) {
+        TiebaNavigator.shared.selectTab(0)
+      }
     }
-    contentUnavailableConfiguration = config
   }
 }

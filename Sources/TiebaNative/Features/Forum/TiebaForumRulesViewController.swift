@@ -13,7 +13,7 @@ final class TiebaForumRulesViewController: UIViewController, TiebaNativeScreen {
 
   private let table = UITableView(frame: .zero, style: .insetGrouped)
   private let refreshControl = UIRefreshControl()
-  private let stateView = UIContentUnavailableView(configuration: .loading())
+  private let stateView = TiebaUnavailableView()
   private var rules: TiebaForumRules?
   private var isLoading = false
 
@@ -63,7 +63,9 @@ final class TiebaForumRulesViewController: UIViewController, TiebaNativeScreen {
       TiebaRuleSectionHeaderView.self, forHeaderFooterViewReuseIdentifier: Self.headerReuseID)
     table.rowHeight = UITableView.automaticDimension
     table.estimatedRowHeight = 60
-    table.sectionHeaderTopPadding = 12
+    if #available(iOS 15.0, *) {
+      table.sectionHeaderTopPadding = 12
+    }
     refreshControl.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
     table.refreshControl = refreshControl
     table.translatesAutoresizingMaskIntoConstraints = false
@@ -188,8 +190,7 @@ final class TiebaForumRulesViewController: UIViewController, TiebaNativeScreen {
       stateView.isHidden = true
       table.isHidden = false
     case .loading:
-      stateView.configuration = UIContentUnavailableConfiguration.loading()
-      stateView.isHidden = false
+      stateView.showLoading()
       table.isHidden = true
     case .empty:
       stateView.showEmpty(
@@ -635,16 +636,30 @@ private final class TiebaRuleLinkCell: UITableViewCell {
 
   func configure(url: String, title: String) {
     self.url = url
-    var config = UIButton.Configuration.plain()
-    config.title = title
-    config.image = UIImage(systemName: "link")
-    config.imagePadding = 4
-    config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
-    config.baseForegroundColor = TiebaChromeTheme.current.tint
-    config.background.backgroundColor = TiebaChromeTheme.current.tint.withAlphaComponent(0.08)
-    config.background.cornerRadius = 8
-    config.titleLineBreakMode = .byTruncatingTail
-    button.configuration = config
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.title = title
+      config.image = UIImage(systemName: "link")
+      config.imagePadding = 4
+      config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+      config.baseForegroundColor = TiebaChromeTheme.current.tint
+      config.background.backgroundColor = TiebaChromeTheme.current.tint.withAlphaComponent(0.08)
+      config.background.cornerRadius = 8
+      config.titleLineBreakMode = .byTruncatingTail
+      button.configuration = config
+    } else {
+      button.tiebaApplyLegacyStyle(
+        title: title,
+        image: UIImage(systemName: "link"),
+        font: .preferredFont(forTextStyle: .body),
+        foregroundColor: TiebaChromeTheme.current.tint,
+        backgroundColor: TiebaChromeTheme.current.tint.withAlphaComponent(0.08),
+        cornerRadius: 8,
+        insets: UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10),
+        imagePadding: 4,
+        lineBreakMode: .byTruncatingTail
+      )
+    }
   }
 }
 

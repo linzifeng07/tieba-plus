@@ -371,23 +371,40 @@ final class TiebaFormAvatarCell: TiebaFormBaseCell {
     case "button", "filledButton":
       trailingButton.isHidden = false
       trailingLabel.isHidden = true
-      var config: UIButton.Configuration = row.trailingStyle == "filledButton"
-        ? .filled()
-        : .plain()
-      config.title = row.trailingTitle
-      config.image = TiebaFormSymbol.image(row.trailingIcon, pointSize: 16, weight: .medium)
-      config.imagePadding = row.trailingTitle?.isEmpty == false ? 6 : 0
-      config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
-      if row.trailingStyle == "filledButton" {
-        // 原 UIButton variant="filled"：实心主色 + 白字（主色由调用方给）。
-        let background = row.trailingColor ?? context.tint
-        config.baseBackgroundColor = background
-        config.baseForegroundColor = .white
-        config.cornerStyle = .medium
-      }
-      trailingButton.configuration = config
-      if row.trailingStyle == "button" {
-        trailingButton.tintColor = row.trailingColor ?? context.tint
+      let buttonImage = TiebaFormSymbol.image(row.trailingIcon, pointSize: 16, weight: .medium)
+      let imagePadding: CGFloat = row.trailingTitle?.isEmpty == false ? 6 : 0
+      if #available(iOS 15.0, *) {
+        var config: UIButton.Configuration = row.trailingStyle == "filledButton"
+          ? .filled()
+          : .plain()
+        config.title = row.trailingTitle
+        config.image = buttonImage
+        config.imagePadding = imagePadding
+        config.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 10, bottom: 6, trailing: 10)
+        if row.trailingStyle == "filledButton" {
+          // 原 UIButton variant="filled"：实心主色 + 白字（主色由调用方给）。
+          let background = row.trailingColor ?? context.tint
+          config.baseBackgroundColor = background
+          config.baseForegroundColor = .white
+          config.cornerStyle = .medium
+        }
+        trailingButton.configuration = config
+        if row.trailingStyle == "button" {
+          trailingButton.tintColor = row.trailingColor ?? context.tint
+        }
+      } else {
+        let isFilled = row.trailingStyle == "filledButton"
+        let accent = row.trailingColor ?? context.tint
+        trailingButton.tiebaApplyLegacyStyle(
+          title: row.trailingTitle,
+          image: buttonImage,
+          font: TiebaSimpleText.uiFont(style: .body),
+          foregroundColor: isFilled ? .white : accent,
+          backgroundColor: isFilled ? accent : .clear,
+          cornerRadius: isFilled ? 10 : 0,
+          insets: UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10),
+          imagePadding: imagePadding
+        )
       }
       trailingButton.isEnabled = !row.disabled && !row.trailingDisabled
     case "text":
@@ -459,31 +476,74 @@ final class TiebaFormActionCell: TiebaFormBaseCell {
 
   func apply(_ row: TiebaFormRow, context: TiebaFormCellContext) {
     onPress = context.onRowPress
-    var config: UIButton.Configuration
-    switch row.buttonStyle {
-    case "bordered":
-      // iOS 26 玻璃；17 退回经典 gray（形状/尺寸/其余属性逐项不变）。
-      config = if #available(iOS 26.0, *) { .glass() } else { .gray() }
-    case "plain":
-      config = .plain()
-    default:
-      // borderedProminent / glass 都落系统玻璃主按钮；17 退回经典 filled。
-      config = if #available(iOS 26.0, *) { .prominentGlass() } else { .filled() }
-    }
-    config.title = row.title
-    config.image = TiebaFormSymbol.image(row.icon, pointSize: 17, weight: .regular)
-    config.imagePadding = row.icon == nil ? 0 : 6
-    config.buttonSize = row.buttonLarge ? .large : .medium
-    config.cornerStyle = row.buttonCapsule ? .capsule : .dynamic
-    if let color = row.override ?? (context.explicitTint ? context.tint : nil) {
+    if #available(iOS 15.0, *) {
+      var config: UIButton.Configuration
       switch row.buttonStyle {
-      case "bordered", "plain":
-        config.baseForegroundColor = color
+      case "bordered":
+        // iOS 26 玻璃；17 退回经典 gray（形状/尺寸/其余属性逐项不变）。
+        config = if #available(iOS 26.0, *) { .glass() } else { .gray() }
+      case "plain":
+        config = .plain()
       default:
-        config.baseBackgroundColor = color
+        // borderedProminent / glass 都落系统玻璃主按钮；17 退回经典 filled。
+        config = if #available(iOS 26.0, *) { .prominentGlass() } else { .filled() }
+      }
+      config.title = row.title
+      config.image = TiebaFormSymbol.image(row.icon, pointSize: 17, weight: .regular)
+      config.imagePadding = row.icon == nil ? 0 : 6
+      config.buttonSize = row.buttonLarge ? .large : .medium
+      config.cornerStyle = row.buttonCapsule ? .capsule : .dynamic
+      if let color = row.override ?? (context.explicitTint ? context.tint : nil) {
+        switch row.buttonStyle {
+        case "bordered", "plain":
+          config.baseForegroundColor = color
+        default:
+          config.baseBackgroundColor = color
+        }
+      }
+      button.configuration = config
+    } else {
+      let icon = TiebaFormSymbol.image(row.icon, pointSize: 17, weight: .regular)
+      let accent = row.override ?? (context.explicitTint ? context.tint : .systemBlue)
+      let vPad: CGFloat = row.buttonLarge ? 13 : 9
+      let radius: CGFloat = row.buttonCapsule ? (row.buttonLarge ? 24 : 20) : 10
+      let font = UIFont.systemFont(ofSize: row.buttonLarge ? 17 : 15, weight: .semibold)
+      switch row.buttonStyle {
+      case "bordered":
+        button.tiebaApplyLegacyStyle(
+          title: row.title,
+          image: icon,
+          font: font,
+          foregroundColor: accent,
+          backgroundColor: .tertiarySystemFill,
+          cornerRadius: radius,
+          insets: UIEdgeInsets(top: vPad, left: 16, bottom: vPad, right: 16),
+          imagePadding: icon == nil ? 0 : 6
+        )
+      case "plain":
+        button.tiebaApplyLegacyStyle(
+          title: row.title,
+          image: icon,
+          font: font,
+          foregroundColor: accent,
+          backgroundColor: .clear,
+          cornerRadius: 0,
+          insets: UIEdgeInsets(top: vPad, left: 12, bottom: vPad, right: 12),
+          imagePadding: icon == nil ? 0 : 6
+        )
+      default:
+        button.tiebaApplyLegacyStyle(
+          title: row.title,
+          image: icon,
+          font: font,
+          foregroundColor: .white,
+          backgroundColor: accent,
+          cornerRadius: radius,
+          insets: UIEdgeInsets(top: vPad, left: 16, bottom: vPad, right: 16),
+          imagePadding: icon == nil ? 0 : 6
+        )
       }
     }
-    button.configuration = config
     button.isEnabled = !row.disabled
   }
 
@@ -750,7 +810,7 @@ final class TiebaFormEmptyCell: TiebaFormBaseCell {
   static let reuseID = "TiebaFormEmptyCell"
 
   private let content = UIView()
-  private let emptyView = UIContentUnavailableView(configuration: .empty())
+  private let emptyView = TiebaUnavailableView()
 
   override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
     super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -772,10 +832,11 @@ final class TiebaFormEmptyCell: TiebaFormBaseCell {
   }
 
   func apply(_ row: TiebaFormRow, context: TiebaFormCellContext) {
-    var config = UIContentUnavailableConfiguration.empty()
-    config.image = TiebaFormSymbol.image(row.icon ?? "tray", pointSize: 26, weight: .regular)
-    config.text = row.title
-    config.secondaryText = row.subtitle
-    emptyView.configuration = config
+    emptyView.applyEmpty(
+      image: row.icon ?? "tray",
+      text: row.title,
+      secondaryText: row.subtitle,
+      imageSize: 26
+    )
   }
 }

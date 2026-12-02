@@ -3,7 +3,21 @@ import SwiftProtobuf
 #if DEBUG
 import os
 private let tiebaProtoPerfLog = Logger(subsystem: "com.tiebalite.app", category: "proto-perf")
-private let tiebaProtoSignposter = OSSignposter(subsystem: "com.tiebalite.app", category: "proto-perf")
+
+@available(iOS 15.0, *)
+private enum TiebaProtoSignpost {
+  static let signposter = OSSignposter(subsystem: "com.tiebalite.app", category: "proto-perf")
+}
+
+private func beginTiebaProtoSignpost() -> (@Sendable () -> Void)? {
+  guard #available(iOS 15.0, *) else { return nil }
+  let signposter = TiebaProtoSignpost.signposter
+  let signpostID = signposter.makeSignpostID()
+  let interval = signposter.beginInterval("TiebaProtoDecode", id: signpostID)
+  return {
+    signposter.endInterval("TiebaProtoDecode", interval)
+  }
+}
 #endif
 
 /// SwiftProtobuf 完全替换层（2026-08-29）：
@@ -99,10 +113,9 @@ enum TiebaSwiftProto {
   static func decode(messagePath: String, bytes: Data) throws -> [String: Any] {
 #if DEBUG
     let started = DispatchTime.now().uptimeNanoseconds
-    let signpostID = tiebaProtoSignposter.makeSignpostID()
-    let interval = tiebaProtoSignposter.beginInterval("TiebaProtoDecode", id: signpostID)
+    let endSignpost = beginTiebaProtoSignpost()
     defer {
-      tiebaProtoSignposter.endInterval("TiebaProtoDecode", interval)
+      endSignpost?()
       let elapsedMs = Double(DispatchTime.now().uptimeNanoseconds - started) / 1_000_000
       if elapsedMs >= 80 {
         tiebaProtoPerfLog.debug(

@@ -16,8 +16,8 @@ final class TiebaPhotoPreviewViewController: UIViewController {
   /// 起废弃，多场景/外接屏下语义错误）。
   private static func activeWindowBounds() -> CGRect? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let window = scenes.first { $0.activationState == .foregroundActive }?.keyWindow
-      ?? scenes.compactMap(\.keyWindow).first
+    let window = scenes.first { $0.activationState == .foregroundActive }?.tiebaKeyWindow
+      ?? scenes.compactMap(\.tiebaKeyWindow).first
       ?? scenes.first?.windows.first
     return window?.bounds
   }

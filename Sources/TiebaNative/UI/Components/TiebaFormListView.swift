@@ -365,17 +365,27 @@ final class TiebaFormListView: UIView {
   /// 主色（nil = 系统默认，见 tintHex）
   private var accent: UIColor?
   /// trait 登记令牌（registerForTraitChanges 的返回值需持有）。
-  private var styleRegistration: UITraitChangeRegistration?
+  private var styleRegistration: AnyObject?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
     // 行首色块图标把当时的动态色烘进位图并缓存：系统切深浅时 UITableView 只下发 trait、
     // 不重新 cellForRow，位图不重烘就会出现「标题/底色换了、色块停旧档」。
-    styleRegistration = registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
-      (view: TiebaFormListView, _) in
-      view.invalidateIconCache()
+    if #available(iOS 17.0, *) {
+      styleRegistration = registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+        (view: TiebaFormListView, _) in
+        view.invalidateIconCache()
+      }
     }
     setUp()
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    if previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle {
+      invalidateIconCache()
+    }
   }
 
   @available(*, unavailable)
@@ -503,7 +513,7 @@ final class TiebaFormListView: UIView {
       model[sectionIndex][rowIndex].value = value
       let indexPath = IndexPath(row: rowIndex, section: sectionIndex)
       if tableView.indexPathsForVisibleRows?.contains(indexPath) == true {
-        tableView.reconfigureRows(at: [indexPath])
+        tableView.tiebaReconfigureRows(at: [indexPath])
       }
       return true
     }
@@ -518,12 +528,16 @@ final class TiebaFormListView: UIView {
 
   private func reconfigureVisibleRows() {
     guard let indexPaths = tableView.indexPathsForVisibleRows, !indexPaths.isEmpty else { return }
-    tableView.reconfigureRows(at: indexPaths)
+    tableView.tiebaReconfigureRows(at: indexPaths)
   }
 
   /// 行内控件的着色：有 tint 用主题主色，否则跟随系统 tint（= 系统蓝，
   /// 与迁移前未染色的 SwiftUI 控件同色）。
-  var controlTint: UIColor { accent ?? .tintColor }
+  var controlTint: UIColor {
+    if let accent { return accent }
+    if #available(iOS 15.0, *) { return .tintColor }
+    return .systemBlue
+  }
 
   /// 主色是否由调用方显式下发（非「默认」主题）。决定 picker 值/图标是否染色。
   var hasExplicitTint: Bool { accent != nil }

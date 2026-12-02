@@ -119,7 +119,8 @@ enum TiebaSettingsForm {
   /// 主题/工具栏偏好变更后重刷原生壳（导航栏、底栏、状态栏、窗口底色）。
   /// ⚠️ JS 侧内存副本不随之更新（过渡期，见批次报告）。
   static func applyTheme(dark: Bool, accentHex: String) {
-    let accent = TiebaFormColor.hex(accentHex) ?? .tintColor
+    let defaultAccent: UIColor = if #available(iOS 15.0, *) { .tintColor } else { .systemBlue }
+    let accent = TiebaFormColor.hex(accentHex) ?? defaultAccent
     let toolbarPrimary = TiebaPreferences.bool("toolbarPrimaryColor", default: false)
     let statusBarFontDark = TiebaPreferences.bool("statusBarFontDark", default: false)
     // 工具栏主色调档位下 navTint 依赖深浅 ⇒ 同样是动态色（跟随系统时实时切换）。

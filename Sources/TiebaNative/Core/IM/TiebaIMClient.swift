@@ -329,7 +329,7 @@ private actor TiebaIMSocketActor {
     let interval = heartbeatSeconds
     heartbeatTask = Task { [weak self] in
       while !Task.isCancelled {
-        try? await Task.sleep(for: .seconds(interval))
+        try? await tiebaSleep(seconds: Double(interval))
         guard !Task.isCancelled, let self else { return }
         await self.sendPingIfCurrent(generation: generation)
       }
@@ -393,7 +393,7 @@ private actor TiebaIMSocketActor {
       pending[reqId] = continuation
 
       let timeoutTask = Task { [weak self] in
-        try? await Task.sleep(for: .seconds(timeoutSeconds))
+        try? await tiebaSleep(seconds: Double(timeoutSeconds))
         await self?.failPending(reqId: reqId, error: TiebaIMClientError.timeout)
       }
 
@@ -759,7 +759,7 @@ final class TiebaIMClient {
   private func scheduleReconnect() {
     guard reconnectTask == nil else { return }
     reconnectTask = Task { @MainActor [weak self] in
-      try? await Task.sleep(for: .seconds(4))
+      try? await tiebaSleep(seconds: 4)
       guard let self, !Task.isCancelled else { return }
       self.reconnectTask = nil
       guard TiebaSession.isLoggedIn, UIApplication.shared.applicationState == .active else { return }

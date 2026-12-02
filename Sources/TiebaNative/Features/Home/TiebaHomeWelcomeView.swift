@@ -21,7 +21,7 @@ final class TiebaHomeWelcomeView: UIView {
   private var featureTitleLabels: [UILabel] = []
   private var featureDetailLabels: [UILabel] = []
   private var iconViews: [UIImageView] = []
-  private var styleRegistration: UITraitChangeRegistration?
+  private var styleRegistration: AnyObject?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -29,19 +29,37 @@ final class TiebaHomeWelcomeView: UIView {
     build()
     applyTypography()
     applyColors()
-    styleRegistration = registerForTraitChanges([
-      UITraitPreferredContentSizeCategory.self,
-      UITraitUserInterfaceStyle.self,
-      UITraitAccessibilityContrast.self,
-    ]) { (view: TiebaHomeWelcomeView, _: UITraitCollection) in
-      view.applyTypography()
-      view.applyColors()
+    if #available(iOS 17.0, *) {
+      styleRegistration = registerForTraitChanges([
+        UITraitPreferredContentSizeCategory.self,
+        UITraitUserInterfaceStyle.self,
+        UITraitAccessibilityContrast.self,
+      ]) { (view: TiebaHomeWelcomeView, _: UITraitCollection) in
+        view.handleStyleTraitsDidChange()
+      }
     }
   }
 
   @available(*, unavailable)
   required init?(coder: NSCoder) {
     fatalError("init(coder:) has not been implemented")
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    if previousTraitCollection == nil
+      || previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+      || previousTraitCollection?.userInterfaceStyle != traitCollection.userInterfaceStyle
+      || previousTraitCollection?.accessibilityContrast != traitCollection.accessibilityContrast
+    {
+      handleStyleTraitsDidChange()
+    }
+  }
+
+  private func handleStyleTraitsDidChange() {
+    applyTypography()
+    applyColors()
   }
 
   private func build() {
@@ -229,49 +247,79 @@ final class TiebaHomeWelcomeView: UIView {
   }
 
   private func configureButtons() {
-    // content 内只做实色 primary CTA；Liquid Glass 仅保留给 chrome。
-    var login = UIButton.Configuration.filled()
-    login.title = "登录百度账号"
-    login.titleLineBreakMode = .byWordWrapping
-    login.image = UIImage(
+    let loginImage = UIImage(
       systemName: "person.crop.circle.badge.checkmark",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)
     )
-    login.imagePadding = 8
-    login.cornerStyle = .capsule
-    login.baseBackgroundColor = TiebaHomeAccessibleColor.brand
-    login.baseForegroundColor = TiebaHomeAccessibleColor.onBrand
-    login.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 18, bottom: 12, trailing: 18)
-    login.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = TiebaSimpleText.font(size: 15, weight: .semibold)
-      return outgoing
-    }
-    loginButton.configuration = login
-    loginButton.titleLabel?.numberOfLines = 0
-    loginButton.titleLabel?.lineBreakMode = .byWordWrapping
-    loginButton.tintColor = TiebaHomeAccessibleColor.brand
-
-    var explore = UIButton.Configuration.plain()
-    explore.title = "先看看推荐"
-    explore.titleLineBreakMode = .byWordWrapping
-    explore.image = UIImage(
+    let exploreImage = UIImage(
       systemName: "sparkles",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
     )
-    explore.imagePadding = 7
-    explore.cornerStyle = .capsule
-    explore.baseForegroundColor = TiebaHomeAccessibleColor.brandForeground
-    explore.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
-    explore.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = TiebaSimpleText.font(size: 15, weight: .semibold)
-      return outgoing
+    if #available(iOS 15.0, *) {
+      // content 内只做实色 primary CTA；Liquid Glass 仅保留给 chrome。
+      var login = UIButton.Configuration.filled()
+      login.title = "登录百度账号"
+      login.titleLineBreakMode = .byWordWrapping
+      login.image = loginImage
+      login.imagePadding = 8
+      login.cornerStyle = .capsule
+      login.baseBackgroundColor = TiebaHomeAccessibleColor.brand
+      login.baseForegroundColor = TiebaHomeAccessibleColor.onBrand
+      login.contentInsets = NSDirectionalEdgeInsets(top: 12, leading: 18, bottom: 12, trailing: 18)
+      login.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = TiebaSimpleText.font(size: 15, weight: .semibold)
+        return outgoing
+      }
+      loginButton.configuration = login
+      loginButton.titleLabel?.numberOfLines = 0
+      loginButton.titleLabel?.lineBreakMode = .byWordWrapping
+      loginButton.tintColor = TiebaHomeAccessibleColor.brand
+
+      var explore = UIButton.Configuration.plain()
+      explore.title = "先看看推荐"
+      explore.titleLineBreakMode = .byWordWrapping
+      explore.image = exploreImage
+      explore.imagePadding = 7
+      explore.cornerStyle = .capsule
+      explore.baseForegroundColor = TiebaHomeAccessibleColor.brandForeground
+      explore.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12)
+      explore.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = TiebaSimpleText.font(size: 15, weight: .semibold)
+        return outgoing
+      }
+      exploreButton.configuration = explore
+      exploreButton.titleLabel?.numberOfLines = 0
+      exploreButton.titleLabel?.lineBreakMode = .byWordWrapping
+      exploreButton.tintColor = TiebaHomeAccessibleColor.brandForeground
+    } else {
+      loginButton.tiebaApplyLegacyStyle(
+        title: "登录百度账号",
+        image: loginImage,
+        font: TiebaSimpleText.font(size: 15, weight: .semibold),
+        foregroundColor: TiebaHomeAccessibleColor.onBrand,
+        backgroundColor: TiebaHomeAccessibleColor.brand,
+        cornerRadius: 22,
+        insets: UIEdgeInsets(top: 12, left: 18, bottom: 12, right: 18),
+        imagePadding: 8,
+        lineBreakMode: .byWordWrapping
+      )
+      loginButton.titleLabel?.numberOfLines = 0
+
+      exploreButton.tiebaApplyLegacyStyle(
+        title: "先看看推荐",
+        image: exploreImage,
+        font: TiebaSimpleText.font(size: 15, weight: .semibold),
+        foregroundColor: TiebaHomeAccessibleColor.brandForeground,
+        backgroundColor: .clear,
+        cornerRadius: 22,
+        insets: UIEdgeInsets(top: 10, left: 12, bottom: 10, right: 12),
+        imagePadding: 7,
+        lineBreakMode: .byWordWrapping
+      )
+      exploreButton.titleLabel?.numberOfLines = 0
     }
-    exploreButton.configuration = explore
-    exploreButton.titleLabel?.numberOfLines = 0
-    exploreButton.titleLabel?.lineBreakMode = .byWordWrapping
-    exploreButton.tintColor = TiebaHomeAccessibleColor.brandForeground
   }
 
   private func applyColors() {

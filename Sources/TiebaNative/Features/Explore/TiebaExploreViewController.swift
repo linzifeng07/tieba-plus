@@ -22,7 +22,7 @@ final class TiebaExploreViewController: UIViewController, TiebaTabReselectable, 
   private var chromeIsCompact = false
   private var compactHeaderConstraints: [NSLayoutConstraint] = []
   private var accessibilityHeaderConstraints: [NSLayoutConstraint] = []
-  private var headerTraitRegistration: UITraitChangeRegistration?
+  private var headerTraitRegistration: AnyObject?
   /// 宽屏左右分栏（TiebaExploreSplitViewController）回调：推荐 / 关注 / 热榜三段统一经此透传。
   var onOpenThread: ((_ threadId: String, _ postId: String?, _ forumName: String?, _ forumId: String?) -> Bool)?
   /// 点击顶栏「双列 / 单列」布局切换按钮时回调给外层分栏容器。
@@ -76,14 +76,29 @@ final class TiebaExploreViewController: UIViewController, TiebaTabReselectable, 
       segmented.leadingAnchor.constraint(equalTo: safe.leadingAnchor, constant: 16),
     ]
     updateHeaderLayout(animated: false)
-    headerTraitRegistration = registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
-      (controller: TiebaExploreViewController, _: UITraitCollection) in
-      controller.updateHeaderLayout(animated: true)
-      controller.personalized.contentSizeDidChange()
-      controller.concern.contentSizeDidChange()
-      controller.hot.contentSizeDidChange()
+    if #available(iOS 17.0, *) {
+      headerTraitRegistration = registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) {
+        (controller: TiebaExploreViewController, _: UITraitCollection) in
+        controller.handleContentSizeCategoryDidChange()
+      }
     }
     show(0, animated: false)
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    guard let previousTraitCollection else { return }
+    if previousTraitCollection.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
+      handleContentSizeCategoryDidChange()
+    }
+  }
+
+  private func handleContentSizeCategoryDidChange() {
+    updateHeaderLayout(animated: true)
+    personalized.contentSizeDidChange()
+    concern.contentSizeDidChange()
+    hot.contentSizeDidChange()
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -134,29 +149,46 @@ final class TiebaExploreViewController: UIViewController, TiebaTabReselectable, 
   }
 
   private func applySplitModeButtonStyle() {
-    var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
-    config.cornerStyle = .capsule
-    config.image = UIImage(
+    let image = UIImage(
       systemName: splitModeEnabled ? "rectangle.split.2x1" : "rectangle",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
     )
-    if splitModeCompact {
-      config.title = nil
-      config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
-    } else {
-      config.title = splitModeEnabled ? "自动双列" : "点击单列"
-      config.imagePadding = 5
-      config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 12)
-      config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-        var out = incoming
-        out.font = TiebaSimpleText.font(size: 12, weight: .semibold)
-        return out
-      }
-    }
-    config.baseForegroundColor = splitModeEnabled
+    let foregroundColor = splitModeEnabled
       ? TiebaChromeTheme.current.tint
       : TiebaExploreSurface.readablePrimary.withAlphaComponent(0.72)
-    splitModeButton.configuration = config
+    if #available(iOS 15.0, *) {
+      var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
+      config.cornerStyle = .capsule
+      config.image = image
+      if splitModeCompact {
+        config.title = nil
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 8, bottom: 0, trailing: 8)
+      } else {
+        config.title = splitModeEnabled ? "自动双列" : "点击单列"
+        config.imagePadding = 5
+        config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 12)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+          var out = incoming
+          out.font = TiebaSimpleText.font(size: 12, weight: .semibold)
+          return out
+        }
+      }
+      config.baseForegroundColor = foregroundColor
+      splitModeButton.configuration = config
+    } else {
+      splitModeButton.tiebaApplyLegacyStyle(
+        title: splitModeCompact ? nil : (splitModeEnabled ? "自动双列" : "点击单列"),
+        image: image,
+        font: TiebaSimpleText.font(size: 12, weight: .semibold),
+        foregroundColor: foregroundColor,
+        backgroundColor: .secondarySystemFill,
+        cornerRadius: 16,
+        insets: splitModeCompact
+          ? UIEdgeInsets(top: 0, left: 8, bottom: 0, right: 8)
+          : UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 12),
+        imagePadding: splitModeCompact ? 0 : 5
+      )
+    }
     splitModeButton.accessibilityLabel = splitModeEnabled
       ? "当前为自动双列分栏（新版），点击切换为点击单列（旧版）"
       : "当前为点击单列（旧版），点击切换为自动双列分栏（新版）"

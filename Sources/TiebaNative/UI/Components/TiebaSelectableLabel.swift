@@ -50,6 +50,7 @@ extension TiebaSelectableLabel: UITextViewDelegate {
 
   /// [接线] 本类是自带 delegate 的只读文本框（见 init），链接点击同样要过伪装链接判定：
   /// 显示文字与真实地址不一致时先弹确认框，一致才交给系统默认动作。
+  @available(iOS 17.0, *)
   func textView(
     _ textView: UITextView,
     primaryActionFor textItem: UITextItem,
@@ -71,6 +72,32 @@ extension TiebaSelectableLabel: UITextViewDelegate {
         UIApplication.shared.open(url)
       }
     }
+  }
+
+  /// iOS 14–16 链接点击回落：同走伪装链接判定。
+  func textView(
+    _ textView: UITextView,
+    shouldInteractWith URL: URL,
+    in characterRange: NSRange,
+    interaction: UITextItemInteraction
+  ) -> Bool {
+    if #available(iOS 17.0, *) { return true }
+    guard interaction == .invokeDefaultAction else { return true }
+    let fullText = textView.attributedText?.string ?? ""
+    let length = (fullText as NSString).length
+    guard characterRange.location != NSNotFound, NSMaxRange(characterRange) <= length else {
+      return true
+    }
+    let displayText = (fullText as NSString).substring(with: characterRange)
+    guard let concealed = TiebaTextLinkSafety.concealedAddress(
+      url: URL.absoluteString,
+      displayText: displayText,
+      fullText: fullText
+    ) else { return true }
+    TiebaTextLinkSafety.confirm(address: concealed, presenter: TiebaTopViewController.find()) {
+      UIApplication.shared.open(URL)
+    }
+    return false
   }
 }
 

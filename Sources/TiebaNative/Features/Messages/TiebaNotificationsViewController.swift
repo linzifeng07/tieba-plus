@@ -162,8 +162,8 @@ final class TiebaNotificationsViewController: UIViewController, TiebaTabReselect
     guard current.resolvedTrackedScrollView() != nil else { return }
     DispatchQueue.main.async { [weak self] in
       guard let self, let scroll = self.current?.resolvedTrackedScrollView() else { return }
-      self.setContentScrollView(scroll, for: .top)
-      self.setContentScrollView(scroll, for: .bottom)
+      self.tiebaSetContentScrollView(scroll, for: .top)
+      self.tiebaSetContentScrollView(scroll, for: .bottom)
       scroll.scrollsToTop = true
       // pager 的内部横向滚动视图只在 setViewControllers 换人时变，不逐趟扫。
       if let pagerScroll = self.resolvedPagerScrollView() {

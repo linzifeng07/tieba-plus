@@ -43,7 +43,7 @@ final class TiebaExploreSplitViewController: UIViewController, TiebaTabReselecta
   private let expandButton = UIButton(type: .system)
   private let closeButton = UIButton(type: .system)
   private var headerPointers: [TiebaPointerInteraction] = []
-  private var traitRegistration: UITraitChangeRegistration?
+  private var traitRegistration: AnyObject?
 
   private var canShowSplit: Bool {
     viewIfLoaded.map { $0.bounds.width >= Self.splitMinWidth } ?? false
@@ -105,11 +105,24 @@ final class TiebaExploreSplitViewController: UIViewController, TiebaTabReselecta
     embed(exploreVC, in: leftContainer)
     syncSplitToggleButton()
 
-    traitRegistration = registerForTraitChanges([
-      UITraitHorizontalSizeClass.self,
-      UITraitVerticalSizeClass.self,
-    ]) { (controller: TiebaExploreSplitViewController, _: UITraitCollection) in
-      controller.view.setNeedsLayout()
+    if #available(iOS 17.0, *) {
+      traitRegistration = registerForTraitChanges([
+        UITraitHorizontalSizeClass.self,
+        UITraitVerticalSizeClass.self,
+      ]) { (controller: TiebaExploreSplitViewController, _: UITraitCollection) in
+        controller.view.setNeedsLayout()
+      }
+    }
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    guard let previousTraitCollection else { return }
+    if previousTraitCollection.horizontalSizeClass != traitCollection.horizontalSizeClass
+      || previousTraitCollection.verticalSizeClass != traitCollection.verticalSizeClass
+    {
+      view.setNeedsLayout()
     }
   }
 
@@ -194,32 +207,43 @@ final class TiebaExploreSplitViewController: UIViewController, TiebaTabReselecta
     detailHeaderBar.backgroundColor = .clear
     detailContainer.addSubview(detailHeaderBar)
 
-    var forumConfig: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
-    forumConfig.cornerStyle = .capsule
-    forumConfig.background.backgroundColor = Self.glassSurfaceTint
-    forumConfig.image = UIImage(
-      systemName: "chevron.right",
-      withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
-    )
-    forumConfig.imagePlacement = .trailing
-    forumConfig.imagePadding = 5
-    forumConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 10)
-    forumConfig.titleLineBreakMode = .byTruncatingTail
-    forumConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var out = incoming
-      out.font = TiebaSimpleText.font(size: 13, weight: .semibold)
-      return out
+    if #available(iOS 15.0, *) {
+      var forumConfig: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
+      forumConfig.cornerStyle = .capsule
+      forumConfig.background.backgroundColor = Self.glassSurfaceTint
+      forumConfig.image = UIImage(
+        systemName: "chevron.right",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+      )
+      forumConfig.imagePlacement = .trailing
+      forumConfig.imagePadding = 5
+      forumConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 10)
+      forumConfig.titleLineBreakMode = .byTruncatingTail
+      forumConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var out = incoming
+        out.font = TiebaSimpleText.font(size: 13, weight: .semibold)
+        return out
+      }
+      forumButton.configuration = forumConfig
+    } else {
+      applyLegacyForumButtonStyle()
     }
-    forumButton.configuration = forumConfig
     forumButton.translatesAutoresizingMaskIntoConstraints = false
     forumButton.isHidden = true
     forumButton.addAction(UIAction { [weak self] _ in self?.openActiveForum() }, for: .touchUpInside)
 
     for button in [expandButton, closeButton] {
-      var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
-      config.cornerStyle = .capsule
-      config.background.backgroundColor = Self.glassSurfaceTint
-      button.configuration = config
+      if #available(iOS 15.0, *) {
+        var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
+        config.cornerStyle = .capsule
+        config.background.backgroundColor = Self.glassSurfaceTint
+        button.configuration = config
+      } else {
+        button.tiebaApplyLegacyStyle(
+          backgroundColor: Self.glassSurfaceTint,
+          cornerRadius: 18
+        )
+      }
       button.translatesAutoresizingMaskIntoConstraints = false
       button.layer.cornerRadius = 18
       button.layer.cornerCurve = .continuous
@@ -273,17 +297,28 @@ final class TiebaExploreSplitViewController: UIViewController, TiebaTabReselecta
 
   private func applyHeaderPalette() {
     let tint = TiebaChromeTheme.current.navTint
-    var forumCfg = forumButton.configuration ?? .gray()
-    forumCfg.baseForegroundColor = tint
-    forumButton.configuration = forumCfg
-
-    var closeCfg = closeButton.configuration ?? .gray()
-    closeCfg.image = UIImage(
+    let closeImage = UIImage(
       systemName: "xmark",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
     )
-    closeCfg.baseForegroundColor = tint
-    closeButton.configuration = closeCfg
+    if #available(iOS 15.0, *) {
+      var forumCfg = forumButton.configuration ?? .gray()
+      forumCfg.baseForegroundColor = tint
+      forumButton.configuration = forumCfg
+
+      var closeCfg = closeButton.configuration ?? .gray()
+      closeCfg.image = closeImage
+      closeCfg.baseForegroundColor = tint
+      closeButton.configuration = closeCfg
+    } else {
+      applyLegacyForumButtonStyle()
+      closeButton.tiebaApplyLegacyStyle(
+        image: closeImage,
+        foregroundColor: tint,
+        backgroundColor: Self.glassSurfaceTint,
+        cornerRadius: 18
+      )
+    }
     closeButton.accessibilityLabel = "关闭帖子"
 
     updateExpandButtonState()
@@ -291,15 +326,26 @@ final class TiebaExploreSplitViewController: UIViewController, TiebaTabReselecta
 
   private func updateExpandButtonState() {
     expandButton.isHidden = !canShowSplit
-    var cfg = expandButton.configuration ?? .gray()
-    cfg.image = UIImage(
+    let image = UIImage(
       systemName: isDetailExpanded
         ? "rectangle.split.2x1"
         : "arrow.up.left.and.arrow.down.right",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
     )
-    cfg.baseForegroundColor = TiebaChromeTheme.current.navTint
-    expandButton.configuration = cfg
+    let tint = TiebaChromeTheme.current.navTint
+    if #available(iOS 15.0, *) {
+      var cfg = expandButton.configuration ?? .gray()
+      cfg.image = image
+      cfg.baseForegroundColor = tint
+      expandButton.configuration = cfg
+    } else {
+      expandButton.tiebaApplyLegacyStyle(
+        image: image,
+        foregroundColor: tint,
+        backgroundColor: Self.glassSurfaceTint,
+        cornerRadius: 18
+      )
+    }
     expandButton.accessibilityLabel = isDetailExpanded ? "恢复左右分栏" : "全屏阅读"
   }
 
@@ -312,11 +358,34 @@ final class TiebaExploreSplitViewController: UIViewController, TiebaTabReselecta
       forumButton.isHidden = true
       return
     }
-    var cfg = forumButton.configuration ?? .gray()
-    cfg.title = "\(normalized)吧"
-    forumButton.configuration = cfg
+    if #available(iOS 15.0, *) {
+      var cfg = forumButton.configuration ?? .gray()
+      cfg.title = "\(normalized)吧"
+      forumButton.configuration = cfg
+    } else {
+      applyLegacyForumButtonStyle()
+    }
     forumButton.accessibilityLabel = "进入\(normalized)吧"
     forumButton.isHidden = false
+  }
+
+  private func applyLegacyForumButtonStyle() {
+    let title = activeForumName.isEmpty ? nil : "\(activeForumName)吧"
+    forumButton.tiebaApplyLegacyStyle(
+      title: title,
+      image: UIImage(
+        systemName: "chevron.right",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+      ),
+      font: TiebaSimpleText.font(size: 13, weight: .semibold),
+      foregroundColor: TiebaChromeTheme.current.navTint,
+      backgroundColor: Self.glassSurfaceTint,
+      cornerRadius: 17,
+      insets: UIEdgeInsets(top: 0, left: 12, bottom: 0, right: 10),
+      imagePadding: 5,
+      imageTrailing: true,
+      lineBreakMode: .byTruncatingTail
+    )
   }
 
   private func openActiveForum() {

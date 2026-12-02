@@ -30,7 +30,7 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
   private let sortButton = UIButton(type: .system)
   /// C3（报告 37）：顶栏三块玻璃的 iPad 指针高亮 —— 实例必须强引用（UIPointerInteraction.delegate 是 weak）。
   private var topBarPointers: [TiebaPointerInteraction] = []
-  private var topBarTraitRegistration: UITraitChangeRegistration?
+  private var topBarTraitRegistration: AnyObject?
   // 最近访问
   private let historyHeader = UIView()
   private let historyTitle = UILabel()
@@ -188,19 +188,38 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
       pill.widthAnchor.constraint(lessThanOrEqualToConstant: TiebaLayout.floatingMaxWidth),
     ])
     applyLoginState()
-    topBarTraitRegistration = registerForTraitChanges([
-      UITraitPreferredContentSizeCategory.self,
-      UITraitAccessibilityContrast.self,
-      UITraitHorizontalSizeClass.self,
-      UITraitVerticalSizeClass.self,
-    ]) {
-      (controller: TiebaHomeViewController, _: UITraitCollection) in
-      controller.updateTopBarTypography()
-      controller.updateHistoryMetricsForContentSize()
-      controller.updateLayoutMetrics()
-      controller.applyList()
-      controller.collectionView.collectionViewLayout.invalidateLayout()
+    if #available(iOS 17.0, *) {
+      topBarTraitRegistration = registerForTraitChanges([
+        UITraitPreferredContentSizeCategory.self,
+        UITraitAccessibilityContrast.self,
+        UITraitHorizontalSizeClass.self,
+        UITraitVerticalSizeClass.self,
+      ]) {
+        (controller: TiebaHomeViewController, _: UITraitCollection) in
+        controller.handleTopBarTraitsDidChange()
+      }
     }
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    guard let previousTraitCollection else { return }
+    if previousTraitCollection.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+      || previousTraitCollection.accessibilityContrast != traitCollection.accessibilityContrast
+      || previousTraitCollection.horizontalSizeClass != traitCollection.horizontalSizeClass
+      || previousTraitCollection.verticalSizeClass != traitCollection.verticalSizeClass
+    {
+      handleTopBarTraitsDidChange()
+    }
+  }
+
+  private func handleTopBarTraitsDidChange() {
+    updateTopBarTypography()
+    updateHistoryMetricsForContentSize()
+    updateLayoutMetrics()
+    applyList()
+    collectionView.collectionViewLayout.invalidateLayout()
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -267,25 +286,39 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
     ])
 
     // 搜索入口：玻璃胶囊按钮，放大镜 + 占位文字左对齐铺满剩余宽度。
-    // iOS 26 玻璃；17 退回经典 gray（其余属性逐项不变）。
-    var search: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
-    search.image = UIImage(
+    // iOS 26 玻璃；15–25 退回经典 gray（其余属性逐项不变）；14 走 legacy style。
+    let searchImage = UIImage(
       systemName: "magnifyingglass",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
     )
-    search.title = "搜吧、搜贴、搜人"
-    search.baseForegroundColor = TiebaHomeAccessibleColor.secondaryText
-    search.cornerStyle = .capsule
-    search.background.backgroundColor = Self.glassSurfaceTint
-    search.imagePadding = 8
-    search.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 12)
-    search.titleLineBreakMode = .byTruncatingTail
-    search.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = TiebaSimpleText.font(size: 14, weight: .regular)
-      return outgoing
+    if #available(iOS 15.0, *) {
+      var search: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
+      search.image = searchImage
+      search.title = "搜吧、搜贴、搜人"
+      search.baseForegroundColor = TiebaHomeAccessibleColor.secondaryText
+      search.cornerStyle = .capsule
+      search.background.backgroundColor = Self.glassSurfaceTint
+      search.imagePadding = 8
+      search.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 14, bottom: 0, trailing: 12)
+      search.titleLineBreakMode = .byTruncatingTail
+      search.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = TiebaSimpleText.font(size: 14, weight: .regular)
+        return outgoing
+      }
+      searchButton.configuration = search
+    } else {
+      searchButton.tiebaApplyLegacyStyle(
+        title: "搜吧、搜贴、搜人",
+        image: searchImage,
+        font: TiebaSimpleText.font(size: 14, weight: .regular),
+        foregroundColor: TiebaHomeAccessibleColor.secondaryText,
+        backgroundColor: Self.glassSurfaceTint,
+        insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 12),
+        imagePadding: 8,
+        lineBreakMode: .byTruncatingTail
+      )
     }
-    searchButton.configuration = search
     searchButton.contentHorizontalAlignment = .leading
     searchButton.accessibilityLabel = "搜索贴吧、帖子或用户"
     searchButton.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -297,11 +330,17 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
     }, for: .touchUpInside)
 
     for button in [signButton, sortButton] {
-      // 原 JS = clear 玻璃圆钮：iOS 26 玻璃；17 退回经典 gray（圆钮/尺寸不变）。
-      var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
-      config.cornerStyle = .capsule
-      config.background.backgroundColor = Self.glassSurfaceTint
-      button.configuration = config
+      if #available(iOS 15.0, *) {
+        // 原 JS = clear 玻璃圆钮：iOS 26 玻璃；15–25 退回经典 gray（圆钮/尺寸不变）。
+        var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
+        config.cornerStyle = .capsule
+        config.background.backgroundColor = Self.glassSurfaceTint
+        button.configuration = config
+      } else {
+        button.tiebaApplyLegacyStyle(
+          backgroundColor: Self.glassSurfaceTint
+        )
+      }
       button.translatesAutoresizingMaskIntoConstraints = false
       NSLayoutConstraint.activate([
         button.widthAnchor.constraint(equalToConstant: 44),
@@ -369,21 +408,38 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
 
   private func applySignButton() {
     let signing = TiebaSignService.shared.isSigning
-    var sign = signButton.configuration ?? .gray()
-    sign.image = UIImage(
+    let signImage = UIImage(
       systemName: signing ? "checkmark.seal.fill" : "checkmark.seal",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
     )
-    sign.baseForegroundColor = signing ? TiebaChromeTheme.current.tint : TiebaHomeAccessibleColor.secondaryText
-    signButton.configuration = sign
-    signButton.accessibilityLabel = "一键签到"
-    var sort = sortButton.configuration ?? .gray()
-    sort.image = UIImage(
+    let signForeground = signing ? TiebaChromeTheme.current.tint : TiebaHomeAccessibleColor.secondaryText
+    let sortImage = UIImage(
       systemName: sortMode == .level ? "arrow.up.arrow.down" : "textformat.abc",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .medium)
     )
-    sort.baseForegroundColor = TiebaHomeAccessibleColor.secondaryText
-    sortButton.configuration = sort
+    if #available(iOS 15.0, *) {
+      var sign = signButton.configuration ?? .gray()
+      sign.image = signImage
+      sign.baseForegroundColor = signForeground
+      signButton.configuration = sign
+
+      var sort = sortButton.configuration ?? .gray()
+      sort.image = sortImage
+      sort.baseForegroundColor = TiebaHomeAccessibleColor.secondaryText
+      sortButton.configuration = sort
+    } else {
+      signButton.tiebaApplyLegacyStyle(
+        image: signImage,
+        foregroundColor: signForeground,
+        backgroundColor: Self.glassSurfaceTint
+      )
+      sortButton.tiebaApplyLegacyStyle(
+        image: sortImage,
+        foregroundColor: TiebaHomeAccessibleColor.secondaryText,
+        backgroundColor: Self.glassSurfaceTint
+      )
+    }
+    signButton.accessibilityLabel = "一键签到"
     sortButton.isEnabled = isLoggedIn
     sortButton.accessibilityLabel = sortMode == .level ? "按等级排序" : "按名称排序"
   }
@@ -420,23 +476,38 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
   /// 所有按钮的实际命中高度 ≥44；搜索按钮与玻璃容器由 intrinsic height 自然增高。
   private func updateTopBarTypography() {
     let accessibility = traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-    let fallbackConfiguration: UIButton.Configuration =
-      if #available(iOS 26.0, *) { .glass() } else { .gray() }
-    var search = searchButton.configuration ?? fallbackConfiguration
-    search.title = accessibility ? "搜索" : "搜吧、搜贴、搜人"
-    search.image = accessibility
+    let title = accessibility ? "搜索" : "搜吧、搜贴、搜人"
+    let image = accessibility
       ? nil
       : UIImage(
           systemName: "magnifyingglass",
           withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)
         )
-    search.titleLineBreakMode = .byTruncatingTail
-    search.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = TiebaSimpleText.font(size: 14, weight: .regular)
-      return outgoing
+    if #available(iOS 15.0, *) {
+      let fallbackConfiguration: UIButton.Configuration =
+        if #available(iOS 26.0, *) { .glass() } else { .gray() }
+      var search = searchButton.configuration ?? fallbackConfiguration
+      search.title = title
+      search.image = image
+      search.titleLineBreakMode = .byTruncatingTail
+      search.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = TiebaSimpleText.font(size: 14, weight: .regular)
+        return outgoing
+      }
+      searchButton.configuration = search
+    } else {
+      searchButton.tiebaApplyLegacyStyle(
+        title: title,
+        image: image,
+        font: TiebaSimpleText.font(size: 14, weight: .regular),
+        foregroundColor: TiebaHomeAccessibleColor.secondaryText,
+        backgroundColor: Self.glassSurfaceTint,
+        insets: UIEdgeInsets(top: 0, left: 14, bottom: 0, right: 12),
+        imagePadding: 8,
+        lineBreakMode: .byTruncatingTail
+      )
     }
-    searchButton.configuration = search
     searchButton.invalidateIntrinsicContentSize()
     applySignButton()
     view.setNeedsLayout()
@@ -445,13 +516,17 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
   private func updateHistoryMetricsForContentSize() {
     historyTitle.font = TiebaSimpleText.font(size: 15, weight: .semibold)
     historyHeaderHeight?.constant = historyHeader.isHidden ? 0 : historyHeaderTargetHeight
-    var toggle = historyToggle.configuration ?? .plain()
-    toggle.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = TiebaSimpleText.font(size: 15, weight: .semibold)
-      return outgoing
+    if #available(iOS 15.0, *) {
+      var toggle = historyToggle.configuration ?? .plain()
+      toggle.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = TiebaSimpleText.font(size: 15, weight: .semibold)
+        return outgoing
+      }
+      historyToggle.configuration = toggle
+    } else {
+      historyToggle.titleLabel?.font = TiebaSimpleText.font(size: 15, weight: .semibold)
     }
-    historyToggle.configuration = toggle
     let newHeight = historyContentHeight
     historyStackHeightConstraint?.constant = newHeight
     historyApparentHeight.setLayoutHeight(newHeight)
@@ -466,17 +541,21 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
     historyTitle.font = TiebaSimpleText.font(size: 15, weight: .semibold)
     historyTitle.adjustsFontForContentSizeCategory = true
     historyTitle.numberOfLines = 1
-    var toggle = UIButton.Configuration.plain()
-    toggle.image = UIImage(systemName: "chevron.up")
-    toggle.imagePadding = 4
-    toggle.baseForegroundColor = TiebaHomeAccessibleColor.brandForeground
-    toggle.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8)
-    toggle.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = TiebaSimpleText.font(size: 15, weight: .semibold)
-      return outgoing
+    if #available(iOS 15.0, *) {
+      var toggle = UIButton.Configuration.plain()
+      toggle.image = UIImage(systemName: "chevron.up")
+      toggle.imagePadding = 4
+      toggle.baseForegroundColor = TiebaHomeAccessibleColor.brandForeground
+      toggle.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8)
+      toggle.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = TiebaSimpleText.font(size: 15, weight: .semibold)
+        return outgoing
+      }
+      historyToggle.configuration = toggle
+    } else {
+      applyLegacyHistoryToggleStyle(title: nil, imageName: "chevron.up")
     }
-    historyToggle.configuration = toggle
     historyToggle.addAction(UIAction { [weak self] _ in self?.toggleHistory() }, for: .touchUpInside)
     let headerStack = UIStackView(arrangedSubviews: [historyTitle, UIView(), historyToggle])
     headerStack.axis = .horizontal
@@ -549,10 +628,16 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
 
   private func updateHistoryToggle() {
     let apply = {
-      var toggle = self.historyToggle.configuration ?? .plain()
-      toggle.image = UIImage(systemName: self.historyExpanded ? "chevron.up" : "chevron.down")
-      toggle.title = self.historyExpanded ? "收起" : "展开"
-      self.historyToggle.configuration = toggle
+      let imageName = self.historyExpanded ? "chevron.up" : "chevron.down"
+      let title = self.historyExpanded ? "收起" : "展开"
+      if #available(iOS 15.0, *) {
+        var toggle = self.historyToggle.configuration ?? .plain()
+        toggle.image = UIImage(systemName: imageName)
+        toggle.title = title
+        self.historyToggle.configuration = toggle
+      } else {
+        self.applyLegacyHistoryToggleStyle(title: title, imageName: imageName)
+      }
     }
     guard view.window != nil, UIAccessibility.isReduceMotionEnabled == false else {
       apply()
@@ -563,6 +648,17 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
       duration: TiebaAnimationDuration.stateChange,
       options: [.transitionCrossDissolve, .allowUserInteraction],
       animations: apply
+    )
+  }
+
+  private func applyLegacyHistoryToggleStyle(title: String?, imageName: String) {
+    historyToggle.tiebaApplyLegacyStyle(
+      title: title,
+      image: UIImage(systemName: imageName),
+      font: TiebaSimpleText.font(size: 15, weight: .semibold),
+      foregroundColor: TiebaHomeAccessibleColor.brandForeground,
+      insets: UIEdgeInsets(top: 10, left: 8, bottom: 10, right: 8),
+      imagePadding: 4
     )
   }
 

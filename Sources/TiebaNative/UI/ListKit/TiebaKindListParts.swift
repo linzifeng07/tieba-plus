@@ -417,22 +417,45 @@ final class TiebaKindFooterView: UICollectionReusableView {
       // 正常态：页脚是 0 高、什么都不画（触底自动加载接管，见 TiebaKindFooterState 的注释）。
       spinner.stopAnimating()
       label.attributedText = nil
-      button.configuration = nil
+      if #available(iOS 15.0, *) {
+        button.configuration = nil
+      } else {
+        button.setTitle(nil, for: .normal)
+      }
     case .retry:
       spinner.stopAnimating()
       label.attributedText = nil
-      button.configuration = TiebaKindFooterView.retryConfiguration(palette: palette)
+      if #available(iOS 15.0, *) {
+        button.configuration = TiebaKindFooterView.retryConfiguration(palette: palette)
+      } else {
+        let retryFont = UIFontMetrics(forTextStyle: .footnote).scaledFont(
+          for: .systemFont(ofSize: 13, weight: .semibold)
+        )
+        button.tiebaApplyLegacyStyle(
+          title: "加载失败，点击重试",
+          font: retryFont,
+          foregroundColor: palette.base.primary,
+          backgroundColor: .tertiarySystemFill,
+          cornerRadius: 14,
+          insets: UIEdgeInsets(top: 4, left: 28, bottom: 4, right: 28)
+        )
+      }
     case .hidden:
       spinner.stopAnimating()
       label.attributedText = nil
-      button.configuration = nil
+      if #available(iOS 15.0, *) {
+        button.configuration = nil
+      } else {
+        button.setTitle(nil, for: .normal)
+      }
     }
   }
 
   /// 「重试」按钮：系统液态玻璃配置（UIButtonConfiguration.glassButtonConfiguration，
-  /// iOS 26 起可用；部署目标 26 = 恒走此支）。样式与原来那颗「加载更多」药丸逐值一致
+  /// iOS 26 起可用；iOS 15–25 退回 gray；iOS 14 走 tiebaApplyLegacyStyle）。样式与原来那颗「加载更多」药丸逐值一致
   /// （圆角胶囊 / 13pt semibold / 文字宽 + 56），只有文案与**出现时机**变了：
   /// 只在翻页失败（.retry）时出现，正常态一律不显示。
+  @available(iOS 15.0, *)
   private static func retryConfiguration(palette: TiebaSimpleRowPalette) -> UIButton.Configuration {
     // 降级：.glass() 是 iOS 26 起；17 退回经典 gray（胶囊/字号/色/内边距逐值不变）。
     var config: UIButton.Configuration =

@@ -85,14 +85,25 @@ final class TiebaFormRowCell: UITableViewCell {
     selectionStyle = .none
     toggle.isHidden = true
     toggle.isEnabled = true
-    var pickerConfig = UIButton.Configuration.plain()
-    pickerConfig.image = UIImage(systemName: "chevron.up.chevron.down")
-    pickerConfig.imagePlacement = .trailing
-    // 「值 + 箭头」整块靠右：箭头恒在文字右边（各自排布，不会叠字）。
-    pickerConfig.imagePadding = 6
-    pickerConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 16)
-    pickerMenuButton.configuration = pickerConfig
-    pickerMenuButton.contentHorizontalAlignment = .trailing
+    if #available(iOS 15.0, *) {
+      var pickerConfig = UIButton.Configuration.plain()
+      pickerConfig.image = UIImage(systemName: "chevron.up.chevron.down")
+      pickerConfig.imagePlacement = .trailing
+      // 「值 + 箭头」整块靠右：箭头恒在文字右边（各自排布，不会叠字）。
+      pickerConfig.imagePadding = 6
+      pickerConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 16)
+      pickerMenuButton.configuration = pickerConfig
+      pickerMenuButton.contentHorizontalAlignment = .trailing
+    } else {
+      pickerMenuButton.tiebaApplyLegacyStyle(
+        title: nil,
+        image: UIImage(systemName: "chevron.up.chevron.down"),
+        insets: UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 16),
+        imagePadding: 6,
+        imageTrailing: true
+      )
+      pickerMenuButton.contentHorizontalAlignment = .right
+    }
     pickerMenuButton.showsMenuAsPrimaryAction = true
     // 浮层展开触觉（iOS 14+ 的 menuActionTriggered：只在菜单真的弹出时发）。
     pickerMenuButton.addAction(
@@ -211,12 +222,27 @@ final class TiebaFormRowCell: UITableViewCell {
         pickerMenuButton.isHidden = false
         pickerMenuButton.isEnabled = !row.disabled
         pickerMenuButton.menu = buildMenu(row: row)
-        var buttonConfig = pickerMenuButton.configuration ?? .plain()
-        buttonConfig.title = row.options.first { $0.value == row.value }?.label ?? row.value
-        buttonConfig.baseForegroundColor = row.disabled
+        let pickerTitle = row.options.first { $0.value == row.value }?.label ?? row.value
+        let pickerColor: UIColor = row.disabled
           ? .tertiaryLabel
           : (explicitTint ? emphasized : .secondaryLabel)
-        pickerMenuButton.configuration = buttonConfig
+        if #available(iOS 15.0, *) {
+          var buttonConfig = pickerMenuButton.configuration ?? .plain()
+          buttonConfig.title = pickerTitle
+          buttonConfig.baseForegroundColor = pickerColor
+          pickerMenuButton.configuration = buttonConfig
+        } else {
+          pickerMenuButton.tiebaApplyLegacyStyle(
+            title: pickerTitle,
+            image: UIImage(systemName: "chevron.up.chevron.down"),
+            font: TiebaSimpleText.uiFont(style: .body),
+            foregroundColor: pickerColor,
+            insets: UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 16),
+            imagePadding: 6,
+            imageTrailing: true
+          )
+          pickerMenuButton.contentHorizontalAlignment = .right
+        }
       }
 
     case .button, .confirm:
@@ -289,7 +315,7 @@ final class TiebaFormRowCell: UITableViewCell {
       )
     }
     // .singleSelection：单选菜单（系统保证同时只有一个 on 项 + 画打勾）。
-    return UIMenu(title: row.title, options: .singleSelection, children: actions)
+    return UIMenu(title: row.title, options: .tiebaSingleSelection, children: actions)
   }
 
   /// menu 行的行尾附件：可选打勾（当前账号）+ 行尾 ellipsis 菜单按钮。
@@ -318,7 +344,8 @@ final class TiebaFormRowCell: UITableViewCell {
       ),
       for: .normal
     )
-    button.tintColor = row.disabled ? .tertiaryLabel : (row.override ?? .tintColor)
+    let defaultTint: UIColor = if #available(iOS 15.0, *) { .tintColor } else { .systemBlue }
+    button.tintColor = row.disabled ? .tertiaryLabel : (row.override ?? defaultTint)
     button.isEnabled = !row.disabled && !row.menuItems.isEmpty
     if button.isEnabled {
       button.showsMenuAsPrimaryAction = true

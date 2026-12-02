@@ -1129,28 +1129,47 @@ final class TiebaHotTopicChip: UIButton {
   init(index: Int, title: String) {
     let colors = TiebaHotTopicChip.palette[index % TiebaHotTopicChip.palette.count]
     super.init(frame: .zero)
-    var config = UIButton.Configuration.plain()
-    config.image = Self.badgeImage(index: index, color: colors.rank)
-    config.title = title
-    config.imagePadding = 8   // rank badge 与文字 gap 8
-    config.cornerStyle = .capsule
-    config.titleLineBreakMode = .byTruncatingTail
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var out = incoming
-      out.font = TiebaHotMetrics.font(14, .semibold, .subheadline)
-      return out
-    }
-    // paddingH 14 / paddingV 10（badge 20 + 上下各 10 = 40 高）。
-    config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14)
-    config.background.backgroundColor = colors.background
-    config.background.strokeColor = colors.border
-    config.background.strokeWidth = 1
-    config.baseForegroundColor = TiebaHotMetrics.palette.text
-    configuration = config
-    configurationUpdateHandler = { button in
-      // JS pressed：opacity 0.8 + scale 0.95。
-      button.alpha = button.isHighlighted ? 0.8 : 1
-      button.transform = button.isHighlighted ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+    let badge = Self.badgeImage(index: index, color: colors.rank)
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.image = badge
+      config.title = title
+      config.imagePadding = 8   // rank badge 与文字 gap 8
+      config.cornerStyle = .capsule
+      config.titleLineBreakMode = .byTruncatingTail
+      config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var out = incoming
+        out.font = TiebaHotMetrics.font(14, .semibold, .subheadline)
+        return out
+      }
+      // paddingH 14 / paddingV 10（badge 20 + 上下各 10 = 40 高）。
+      config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 14)
+      config.background.backgroundColor = colors.background
+      config.background.strokeColor = colors.border
+      config.background.strokeWidth = 1
+      config.baseForegroundColor = TiebaHotMetrics.palette.text
+      configuration = config
+      configurationUpdateHandler = { button in
+        // JS pressed：opacity 0.8 + scale 0.95。
+        button.alpha = button.isHighlighted ? 0.8 : 1
+        button.transform = button.isHighlighted ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+      }
+    } else {
+      tiebaApplyLegacyStyle(
+        title: title,
+        image: badge,
+        font: TiebaHotMetrics.font(14, .semibold, .subheadline),
+        foregroundColor: TiebaHotMetrics.palette.text,
+        backgroundColor: colors.background,
+        cornerRadius: 20,
+        insets: UIEdgeInsets(top: 10, left: 14, bottom: 10, right: 14),
+        imagePadding: 8,
+        lineBreakMode: .byTruncatingTail
+      )
+      setTitleColor(TiebaHotMetrics.palette.text, for: .highlighted)
+      adjustsImageWhenHighlighted = false
+      layer.borderColor = colors.border.cgColor
+      layer.borderWidth = 1
     }
     // 标题区 maxWidth 130（原 titleLabel ≤ 130）+ badge 20 + gap 8 + padding 28。
     setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1161,6 +1180,21 @@ final class TiebaHotTopicChip: UIButton {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override var isHighlighted: Bool {
+    didSet {
+      if #available(iOS 15.0, *) { return }
+      guard oldValue != isHighlighted else { return }
+      alpha = isHighlighted ? 0.8 : 1
+      transform = isHighlighted ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+    }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if #available(iOS 15.0, *) { return }
+    layer.cornerRadius = bounds.height / 2
+  }
 
   /// 20pt 排名圆标：数字 + 圆底合成一张图，按钮里不再塞子视图。
   private static func badgeImage(index: Int, color: UIColor) -> UIImage {
@@ -1210,28 +1244,41 @@ final class TiebaHotTabChip: UIButton {
   init(title: String, tint: UIColor) {
     self.tint = tint
     super.init(frame: .zero)
-    var config = UIButton.Configuration.plain()
-    config.title = title
-    config.cornerStyle = .capsule
-    config.titleLineBreakMode = .byTruncatingTail
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var out = incoming
-      out.font = TiebaHotMetrics.font(14, .semibold, .subheadline)
-      return out
-    }
-    config.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 18, bottom: 9, trailing: 18)
-    configuration = config
-    configurationUpdateHandler = { [weak self] button in
-      guard let self else { return }
-      let palette = TiebaHotMetrics.palette
-      var config = button.configuration
-      config?.background.backgroundColor = button.isSelected ? self.tint : palette.placeholder
-      config?.baseForegroundColor = button.isSelected ? .white : palette.textSecondary
-      button.configuration = config
-      button.accessibilityValue = button.isSelected ? "已选中" : nil
-      // JS pressed：opacity 0.8 + scale 0.95。
-      button.alpha = button.isHighlighted ? 0.8 : 1
-      button.transform = button.isHighlighted ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.title = title
+      config.cornerStyle = .capsule
+      config.titleLineBreakMode = .byTruncatingTail
+      config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var out = incoming
+        out.font = TiebaHotMetrics.font(14, .semibold, .subheadline)
+        return out
+      }
+      config.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 18, bottom: 9, trailing: 18)
+      configuration = config
+      configurationUpdateHandler = { [weak self] button in
+        guard let self else { return }
+        let palette = TiebaHotMetrics.palette
+        var config = button.configuration
+        config?.background.backgroundColor = button.isSelected ? self.tint : palette.placeholder
+        config?.baseForegroundColor = button.isSelected ? .white : palette.textSecondary
+        button.configuration = config
+        button.accessibilityValue = button.isSelected ? "已选中" : nil
+        // JS pressed：opacity 0.8 + scale 0.95。
+        button.alpha = button.isHighlighted ? 0.8 : 1
+        button.transform = button.isHighlighted ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+      }
+    } else {
+      tiebaApplyLegacyStyle(
+        title: title,
+        font: TiebaHotMetrics.font(14, .semibold, .subheadline),
+        foregroundColor: TiebaHotMetrics.palette.textSecondary,
+        backgroundColor: TiebaHotMetrics.palette.placeholder,
+        cornerRadius: 18,
+        insets: UIEdgeInsets(top: 9, left: 18, bottom: 9, right: 18),
+        lineBreakMode: .byTruncatingTail
+      )
+      applyLegacySelectionState()
     }
     setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     addAction(UIAction { [weak self] _ in self?.onTap?() }, for: .touchUpInside)
@@ -1239,6 +1286,40 @@ final class TiebaHotTabChip: UIButton {
 
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override var isSelected: Bool {
+    didSet {
+      if #available(iOS 15.0, *) { return }
+      applyLegacySelectionState()
+    }
+  }
+
+  override var isHighlighted: Bool {
+    didSet {
+      if #available(iOS 15.0, *) { return }
+      guard oldValue != isHighlighted else { return }
+      alpha = isHighlighted ? 0.8 : 1
+      transform = isHighlighted ? CGAffineTransform(scaleX: 0.95, y: 0.95) : .identity
+    }
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    if #available(iOS 15.0, *) { return }
+    layer.cornerRadius = bounds.height / 2
+  }
+
+  private func applyLegacySelectionState() {
+    let palette = TiebaHotMetrics.palette
+    let foreground: UIColor = isSelected ? .white : palette.textSecondary
+    backgroundColor = isSelected ? tint : palette.placeholder
+    setTitleColor(foreground, for: .normal)
+    setTitleColor(foreground, for: .selected)
+    setTitleColor(foreground, for: .highlighted)
+    setTitleColor(foreground, for: [.selected, .highlighted])
+    tintColor = foreground
+    accessibilityValue = isSelected ? "已选中" : nil
+  }
 }
 
 // MARK: - 页脚

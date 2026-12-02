@@ -461,13 +461,17 @@ enum TiebaChrome {
     bar.standardAppearance = standard
     bar.compactAppearance = standard
     bar.scrollEdgeAppearance = scrollEdge
-    bar.compactScrollEdgeAppearance = scrollEdge
+    if #available(iOS 15.0, *) {
+      bar.compactScrollEdgeAppearance = scrollEdge
+    }
     // item 级外观优先于栏级：置 nil 继承栏级（历史上 RNScreens 写的就是这一层）。
     if let item = bar.topItem {
       if item.standardAppearance != nil { item.standardAppearance = nil }
       if item.scrollEdgeAppearance != nil { item.scrollEdgeAppearance = nil }
       if item.compactAppearance != nil { item.compactAppearance = nil }
-      if item.compactScrollEdgeAppearance != nil { item.compactScrollEdgeAppearance = nil }
+      if #available(iOS 15.0, *), item.compactScrollEdgeAppearance != nil {
+        item.compactScrollEdgeAppearance = nil
+      }
     }
   }
 

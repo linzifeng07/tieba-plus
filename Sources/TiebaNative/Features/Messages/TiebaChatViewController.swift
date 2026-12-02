@@ -199,11 +199,25 @@ final class TiebaChatViewController: UIViewController, TiebaNativeScreen {
     placeholderLabel.isUserInteractionEnabled = false
     textView.addSubview(placeholderLabel)
 
-    var sendCfg = UIButton.Configuration.filled()
-    sendCfg.image = UIImage(systemName: "arrow.up", withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold))
-    sendCfg.cornerStyle = .capsule
-    sendCfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
-    sendButton.configuration = sendCfg
+    let sendImage = UIImage(
+      systemName: "arrow.up",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .bold)
+    )
+    if #available(iOS 15.0, *) {
+      var sendCfg = UIButton.Configuration.filled()
+      sendCfg.image = sendImage
+      sendCfg.cornerStyle = .capsule
+      sendCfg.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 6, bottom: 6, trailing: 6)
+      sendButton.configuration = sendCfg
+    } else {
+      sendButton.tiebaApplyLegacyStyle(
+        image: sendImage,
+        foregroundColor: .white,
+        backgroundColor: TiebaChromeTheme.current.tint.withAlphaComponent(0.32),
+        cornerRadius: 17,
+        insets: UIEdgeInsets(top: 6, left: 6, bottom: 6, right: 6)
+      )
+    }
     sendButton.translatesAutoresizingMaskIntoConstraints = false
     sendButton.accessibilityLabel = "发送"
     sendButton.addTarget(self, action: #selector(handleSendText), for: .touchUpInside)
@@ -591,11 +605,17 @@ final class TiebaChatViewController: UIViewController, TiebaNativeScreen {
   private func updateSendButtonState() {
     let hasText = !textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     sendButton.isEnabled = hasText
-    var config = sendButton.configuration ?? .filled()
     let tint = TiebaChromeTheme.current.tint
-    config.baseBackgroundColor = hasText ? tint : tint.withAlphaComponent(0.32)
-    config.baseForegroundColor = .white
-    sendButton.configuration = config
+    let backgroundColor = hasText ? tint : tint.withAlphaComponent(0.32)
+    if #available(iOS 15.0, *) {
+      var config = sendButton.configuration ?? .filled()
+      config.baseBackgroundColor = backgroundColor
+      config.baseForegroundColor = .white
+      sendButton.configuration = config
+    } else {
+      sendButton.backgroundColor = backgroundColor
+      sendButton.tintColor = .white
+    }
   }
 }
 

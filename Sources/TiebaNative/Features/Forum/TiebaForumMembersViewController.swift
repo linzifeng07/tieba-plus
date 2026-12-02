@@ -38,7 +38,7 @@ final class TiebaForumMembersViewController: UIViewController {
 
   /// 分段 = TiebaTabSelector（选中/未选中两份文本交叉淡化 + 指示器连续插值，见 UI/Components）。
   private let segmented = TiebaTabSelector(items: ["成员", "等级排行"])
-  private let stateView = UIContentUnavailableView(configuration: .loading())
+  private let stateView = TiebaUnavailableView()
   /// 首屏骨架：成员段 = card count 6、排行段 = row count 8（原 members.tsx 同判据）
   private let skeletonView = TiebaSkeletonList(variant: .card, count: 6)
   private let refreshControl = UIRefreshControl()
@@ -301,8 +301,7 @@ final class TiebaForumMembersViewController: UIViewController {
   private func showState(_ kind: StateKind) {
     switch kind {
     case .loading:
-      stateView.configuration = UIContentUnavailableConfiguration.loading()
-      stateView.isHidden = false
+      stateView.showLoading()
     case .emptyMembers:
       stateView.showEmpty(
         image: "person.3",
@@ -506,11 +505,21 @@ final class TiebaForumMembersViewController: UIViewController {
         heightDimension: .estimated(108)
       )
     )
-    let group = NSCollectionLayoutGroup.horizontal(
-      layoutSize: NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(108)),
-      repeatingSubitem: item,
-      count: columns
-    )
+    let groupSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(108))
+    let group: NSCollectionLayoutGroup
+    if #available(iOS 16.0, *) {
+      group = NSCollectionLayoutGroup.horizontal(
+        layoutSize: groupSize,
+        repeatingSubitem: item,
+        count: columns
+      )
+    } else {
+      group = NSCollectionLayoutGroup.horizontal(
+        layoutSize: groupSize,
+        subitem: item,
+        count: columns
+      )
+    }
     group.interItemSpacing = .fixed(8)
     let section = NSCollectionLayoutSection(group: group)
     section.interGroupSpacing = 4
@@ -642,7 +651,11 @@ final class MemberCardCell: UICollectionViewCell {
     topRow.alignment = .center
     topRow.spacing = 10
 
-    progress.progressTintColor = .tintColor
+    if #available(iOS 15.0, *) {
+      progress.progressTintColor = .tintColor
+    } else {
+      progress.progressTintColor = TiebaChromeTheme.current.tint
+    }
     progress.trackTintColor = TiebaSimpleRowPalette.default.surfaceSecondary
     progress.translatesAutoresizingMaskIntoConstraints = false
 
@@ -944,23 +957,50 @@ final class RankFooterView: UICollectionReusableView {
 
   func configure(hasMore: Bool, loading: Bool) {
     spinner.color = TiebaChromeTheme.current.tint
-    var config = UIButton.Configuration.plain()
-    config.baseForegroundColor = TiebaAccessibleColors.metadata
-    if loading {
-      config.title = "加载中..."
-      spinner.startAnimating()
-      button.isEnabled = false
-    } else if hasMore {
-      config.title = "加载更多"
-      config.baseForegroundColor = TiebaChromeTheme.current.tint
-      spinner.stopAnimating()
-      button.isEnabled = true
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.baseForegroundColor = TiebaAccessibleColors.metadata
+      if loading {
+        config.title = "加载中..."
+        spinner.startAnimating()
+        button.isEnabled = false
+      } else if hasMore {
+        config.title = "加载更多"
+        config.baseForegroundColor = TiebaChromeTheme.current.tint
+        spinner.stopAnimating()
+        button.isEnabled = true
+      } else {
+        config.title = "没有更多了"
+        spinner.stopAnimating()
+        button.isEnabled = false
+      }
+      button.configuration = config
     } else {
-      config.title = "没有更多了"
-      spinner.stopAnimating()
-      button.isEnabled = false
+      let title: String
+      let foregroundColor: UIColor
+      if loading {
+        title = "加载中..."
+        foregroundColor = TiebaAccessibleColors.metadata
+        spinner.startAnimating()
+        button.isEnabled = false
+      } else if hasMore {
+        title = "加载更多"
+        foregroundColor = TiebaChromeTheme.current.tint
+        spinner.stopAnimating()
+        button.isEnabled = true
+      } else {
+        title = "没有更多了"
+        foregroundColor = TiebaAccessibleColors.metadata
+        spinner.stopAnimating()
+        button.isEnabled = false
+      }
+      button.tiebaApplyLegacyStyle(
+        title: title,
+        font: .preferredFont(forTextStyle: .body),
+        foregroundColor: foregroundColor
+      )
+      button.setTitleColor(foregroundColor, for: .disabled)
     }
-    button.configuration = config
   }
 
   @objc private func loadMoreTapped() {

@@ -953,11 +953,11 @@ final class TiebaDislikeSheetViewController: UIViewController {
     self.onSubmit = onSubmit
     super.init(nibName: nil, bundle: nil)
     modalPresentationStyle = .pageSheet
-    if let sheet = sheetPresentationController {
-      sheet.detents = [.medium()]
-      sheet.prefersGrabberVisible = true
-      sheet.preferredCornerRadius = 28
-    }
+    tiebaConfigureSheet(
+      detents: [.medium],
+      prefersGrabberVisible: true,
+      preferredCornerRadius: 28
+    )
   }
 
   @available(*, unavailable)
@@ -970,15 +970,29 @@ final class TiebaDislikeSheetViewController: UIViewController {
     table.delegate = self
     table.backgroundColor = .clear
     table.register(UITableViewCell.self, forCellReuseIdentifier: "reason")
-    // 降级：.prominentGlass() 是 iOS 26 起；17 退回经典 filled（标题/图标/胶囊逐值不变）。
-    var config: UIButton.Configuration =
-      if #available(iOS 26.0, *) { .prominentGlass() } else { .filled() }
-    config.title = "提交"
-    config.image = UIImage(systemName: "hand.thumbsdown.fill")
-    config.imagePadding = 8
-    config.cornerStyle = .capsule
-    config.buttonSize = .large
-    submitButton.configuration = config
+    if #available(iOS 15.0, *) {
+      // 降级：.prominentGlass() 是 iOS 26 起；15–25 退回经典 filled（标题/图标/胶囊逐值不变）。
+      var config: UIButton.Configuration =
+        if #available(iOS 26.0, *) { .prominentGlass() } else { .filled() }
+      config.title = "提交"
+      config.image = UIImage(systemName: "hand.thumbsdown.fill")
+      config.imagePadding = 8
+      config.cornerStyle = .capsule
+      config.buttonSize = .large
+      submitButton.configuration = config
+    } else {
+      submitButton.tiebaApplyLegacyStyle(
+        title: "提交",
+        image: UIImage(systemName: "hand.thumbsdown.fill"),
+        font: .systemFont(ofSize: 17, weight: .semibold),
+        foregroundColor: .white,
+        backgroundColor: TiebaChromeTheme.current.tint,
+        cornerRadius: 25,
+        insets: UIEdgeInsets(top: 14, left: 20, bottom: 14, right: 20),
+        imagePadding: 8
+      )
+      submitButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 50).isActive = true
+    }
     submitButton.addAction(UIAction { [weak self] _ in
       guard let self else { return }
       TiebaSceneHaptics.fire("action-success")

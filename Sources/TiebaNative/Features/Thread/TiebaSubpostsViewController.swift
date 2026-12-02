@@ -28,7 +28,7 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
   private let parentSurface = UIView()
   private let parentRow = TiebaPostRowView()
   private let emptySurface = UIView()
-  private let conversationEmptyView = UIContentUnavailableView(configuration: .empty())
+  private let conversationEmptyView = TiebaUnavailableView()
   private var parentModel: TiebaPostRowModel?
   private var parentHeightConstraint: NSLayoutConstraint?
   private var parentLeadingConstraint: NSLayoutConstraint?
@@ -144,20 +144,16 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
     emptySurface.isHidden = true
     view.addSubview(emptySurface)
 
-    var empty = UIContentUnavailableConfiguration.empty()
-    empty.image = UIImage(systemName: "bubble.left.and.bubble.right")
-    empty.text = "还没有楼中楼"
-    empty.secondaryText = "成为第一个加入这场对话的人"
-    var retry = UIButton.Configuration.filled()
-    retry.title = "刷新"
-    retry.baseBackgroundColor = UIColor(red: 0x0A / 255, green: 0x6C / 255, blue: 1, alpha: 1)
-    retry.baseForegroundColor = .white
-    empty.button = retry
-    empty.buttonProperties.primaryAction = UIAction { [weak self] _ in
-      TiebaSceneHaptics.fire("press")
-      self?.reload()
-    }
-    conversationEmptyView.configuration = empty
+    conversationEmptyView.tintColor = UIColor(red: 0x0A / 255, green: 0x6C / 255, blue: 1, alpha: 1)
+    conversationEmptyView.showEmpty(
+      image: "bubble.left.and.bubble.right",
+      text: "还没有楼中楼",
+      secondaryText: "成为第一个加入这场对话的人",
+      buttonTitle: "刷新",
+      onButton: { [weak self] in
+        self?.reload()
+      }
+    )
     conversationEmptyView.backgroundColor = .clear
     conversationEmptyView.translatesAutoresizingMaskIntoConstraints = false
     emptySurface.addSubview(conversationEmptyView)

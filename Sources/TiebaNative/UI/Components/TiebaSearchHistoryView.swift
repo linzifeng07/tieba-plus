@@ -132,44 +132,91 @@ final class TiebaSearchHistoryView: UIView {
 
   /// 标题与 chevron 同属一个按钮：整块可点切换展开（原 historyTitleRow）。
   private func expandToggle() -> UIButton {
-    var container = AttributeContainer()
-    container.font = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .systemFont(ofSize: 18, weight: .bold))
-    container.foregroundColor = palette.base.text
-    var config = UIButton.Configuration.plain()
-    config.contentInsets = .zero
-    config.attributedTitle = AttributedString("搜索历史", attributes: container)
-    config.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down")
-    config.imagePlacement = .trailing
-    config.imagePadding = 6
-    config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14)
-    config.baseForegroundColor = palette.base.textTertiary
-    let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
+    let primaryAction = UIAction { [weak self] _ in
       self?.onToggleExpand?()
-    })
+    }
+    let titleFont = UIFontMetrics(forTextStyle: .headline).scaledFont(for: .systemFont(ofSize: 18, weight: .bold))
+    let button: UIButton
+    if #available(iOS 15.0, *) {
+      var container = AttributeContainer()
+      container.font = titleFont
+      container.foregroundColor = palette.base.text
+      var config = UIButton.Configuration.plain()
+      config.contentInsets = .zero
+      config.attributedTitle = AttributedString("搜索历史", attributes: container)
+      config.image = UIImage(systemName: expanded ? "chevron.up" : "chevron.down")
+      config.imagePlacement = .trailing
+      config.imagePadding = 6
+      config.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: 14)
+      config.baseForegroundColor = palette.base.textTertiary
+      button = UIButton(configuration: config, primaryAction: primaryAction)
+    } else {
+      let legacy = UIButton(type: .system)
+      let chevron = UIImage(
+        systemName: expanded ? "chevron.up" : "chevron.down",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 14)
+      )
+      legacy.tiebaApplyLegacyStyle(
+        title: "搜索历史",
+        image: chevron,
+        font: titleFont,
+        foregroundColor: palette.base.text,
+        insets: .zero,
+        imagePadding: 6,
+        imageTrailing: true
+      )
+      legacy.tintColor = palette.base.textTertiary
+      legacy.addAction(primaryAction, for: .touchUpInside)
+      button = legacy
+    }
     button.accessibilityLabel = expanded ? "收起搜索历史" : "展开搜索历史"
     return button
   }
 
   private func textButton(title: String, action: @escaping () -> Void) -> UIButton {
-    var config = UIButton.Configuration.plain()
-    config.title = title
-    config.buttonSize = .small
-    config.baseForegroundColor = palette.base.textTertiary
-    return UIButton(configuration: config, primaryAction: UIAction { _ in action() })
+    let primaryAction = UIAction { _ in action() }
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.title = title
+      config.buttonSize = .small
+      config.baseForegroundColor = palette.base.textTertiary
+      return UIButton(configuration: config, primaryAction: primaryAction)
+    }
+    let button = UIButton(type: .system)
+    button.tiebaApplyLegacyStyle(
+      title: title,
+      font: .preferredFont(forTextStyle: .footnote),
+      foregroundColor: palette.base.textTertiary,
+      insets: UIEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
+    )
+    button.addAction(primaryAction, for: .touchUpInside)
+    return button
   }
 
   private func clearButton() -> UIButton {
-    var config = UIButton.Configuration.plain()
-    config.image = UIImage(
+    let primaryAction = UIAction { [weak self] _ in
+      self?.onClear?()
+    }
+    let trashImage = UIImage(
       systemName: "trash",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 16)
     )
-    config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
-    config.baseForegroundColor = palette.base.textTertiary
-    // 触觉由页面在 clearHistory 里发（原 onClearHistory 内 hapticForScene('destructive')）。
-    return UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
-      self?.onClear?()
-    })
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.image = trashImage
+      config.contentInsets = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
+      config.baseForegroundColor = palette.base.textTertiary
+      // 触觉由页面在 clearHistory 里发（原 onClearHistory 内 hapticForScene('destructive')）。
+      return UIButton(configuration: config, primaryAction: primaryAction)
+    }
+    let button = UIButton(type: .system)
+    button.tiebaApplyLegacyStyle(
+      image: trashImage,
+      foregroundColor: palette.base.textTertiary,
+      insets: UIEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+    )
+    button.addAction(primaryAction, for: .touchUpInside)
+    return button
   }
 
   /// 无历史空态（原 emptyWrap：tray 40 + 文案，居顶 80）。

@@ -138,13 +138,26 @@ final class TiebaMyViewController: UIViewController, TiebaTabReselectable {
   }
 
   private func configureLoginButton() {
-    var config = UIButton.Configuration.filled()
-    config.title = "立即登录"
-    config.image = UIImage(systemName: "person.crop.circle.badge.checkmark")
-    config.imagePadding = 6
-    config.cornerStyle = .capsule
-    config.baseForegroundColor = .white
-    loginButton.configuration = config
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.filled()
+      config.title = "立即登录"
+      config.image = UIImage(systemName: "person.crop.circle.badge.checkmark")
+      config.imagePadding = 6
+      config.cornerStyle = .capsule
+      config.baseForegroundColor = .white
+      loginButton.configuration = config
+    } else {
+      loginButton.tiebaApplyLegacyStyle(
+        title: "立即登录",
+        image: UIImage(systemName: "person.crop.circle.badge.checkmark"),
+        font: .systemFont(ofSize: 16, weight: .semibold),
+        foregroundColor: .white,
+        backgroundColor: TiebaChromeTheme.current.tint,
+        cornerRadius: 20,
+        insets: UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16),
+        imagePadding: 6
+      )
+    }
     applyLoginButtonTheme()
     loginButton.addAction(UIAction { _ in
       TiebaSceneHaptics.fire("press")
@@ -220,9 +233,13 @@ final class TiebaMyViewController: UIViewController, TiebaTabReselectable {
   /// 登录 CTA 取当前主题强调色（configuration 是值类型，改完要回写）。
   /// 主题变了要重取：applyAccount 每次 viewWillAppear 必经，挂在这里才不会停旧色。
   private func applyLoginButtonTheme() {
-    var config = loginButton.configuration ?? UIButton.Configuration.filled()
-    config.baseBackgroundColor = TiebaChromeTheme.current.tint
-    loginButton.configuration = config
+    if #available(iOS 15.0, *) {
+      var config = loginButton.configuration ?? UIButton.Configuration.filled()
+      config.baseBackgroundColor = TiebaChromeTheme.current.tint
+      loginButton.configuration = config
+    } else {
+      loginButton.backgroundColor = TiebaChromeTheme.current.tint
+    }
   }
 
   private func applyAccount() {

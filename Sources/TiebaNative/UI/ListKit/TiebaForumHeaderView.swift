@@ -340,17 +340,26 @@ final class TiebaForumHeaderView: UIView, TiebaKindListHeaderView {
     for index in 0..<3 {
       let titles = ["热门", "最新", "精品"]
       let button = UIButton(type: .system)
-      var config = UIButton.Configuration.plain()
-      config.title = titles[index]
-      config.imagePlacement = .leading
-      config.imagePadding = 8
-      config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
-      config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-        var out = incoming
-        out.font = TiebaSimpleText.font(size: 15, weight: .semibold)
-        return out
+      if #available(iOS 15.0, *) {
+        var config = UIButton.Configuration.plain()
+        config.title = titles[index]
+        config.imagePlacement = .leading
+        config.imagePadding = 8
+        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 10, bottom: 10, trailing: 10)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+          var out = incoming
+          out.font = TiebaSimpleText.font(size: 15, weight: .semibold)
+          return out
+        }
+        button.configuration = config
+      } else {
+        button.tiebaApplyLegacyStyle(
+          title: titles[index],
+          font: TiebaSimpleText.font(size: 15, weight: .semibold),
+          insets: UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10),
+          imagePadding: 8
+        )
       }
-      button.configuration = config
       button.contentHorizontalAlignment = .leading
       button.tag = index
       button.accessibilityLabel = titles[index]
@@ -366,14 +375,25 @@ final class TiebaForumHeaderView: UIView, TiebaKindListHeaderView {
     root.setCustomSpacing(4, after: segmentSurface)
 
     // ── 排序行（最新 tab；UIMenu 走系统菜单）──
-    var sortConfig = UIButton.Configuration.plain()
-    sortConfig.image = UIImage(systemName: "arrow.up.arrow.down")
-    sortConfig.imagePadding = 6
-    sortConfig.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
-    // 标题恒单行（SDK：非 WordWrapping/CharWrapping 的模式会把标题限制成单行）。
-    // 万一真被挤到放不下，宁可截断也不换行——「按回/复时间」两行是错的样子。
-    sortConfig.titleLineBreakMode = .byTruncatingTail
-    sortButton.configuration = sortConfig
+    let sortIcon = UIImage(systemName: "arrow.up.arrow.down")
+    if #available(iOS 15.0, *) {
+      var sortConfig = UIButton.Configuration.plain()
+      sortConfig.image = sortIcon
+      sortConfig.imagePadding = 6
+      sortConfig.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0)
+      // 标题恒单行（SDK：非 WordWrapping/CharWrapping 的模式会把标题限制成单行）。
+      // 万一真被挤到放不下，宁可截断也不换行——「按回/复时间」两行是错的样子。
+      sortConfig.titleLineBreakMode = .byTruncatingTail
+      sortButton.configuration = sortConfig
+    } else {
+      sortButton.tiebaApplyLegacyStyle(
+        image: sortIcon,
+        font: TiebaSimpleText.font(size: 14, weight: .medium),
+        insets: UIEdgeInsets(top: 4, left: 0, bottom: 4, right: 0),
+        imagePadding: 6,
+        lineBreakMode: .byTruncatingTail
+      )
+    }
     sortButton.contentHorizontalAlignment = .leading
     sortButton.showsMenuAsPrimaryAction = true
     sortButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
@@ -391,16 +411,27 @@ final class TiebaForumHeaderView: UIView, TiebaKindListHeaderView {
       TiebaSceneHaptics.fire("press")
       self?.onAction?(.forum(.clearClassify), [:])
     }, for: .touchUpInside)
-    var classifyConfig = UIButton.Configuration.plain()
-    classifyConfig.image = UIImage(systemName: "line.3.horizontal.decrease.circle")
-    classifyConfig.imagePadding = 4
-    classifyConfig.cornerStyle = .capsule
-    classifyConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var out = incoming
-      out.font = TiebaSimpleText.font(size: 13, weight: .medium)
-      return out
+    let classifyIcon = UIImage(systemName: "line.3.horizontal.decrease.circle")
+    if #available(iOS 15.0, *) {
+      var classifyConfig = UIButton.Configuration.plain()
+      classifyConfig.image = classifyIcon
+      classifyConfig.imagePadding = 4
+      classifyConfig.cornerStyle = .capsule
+      classifyConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var out = incoming
+        out.font = TiebaSimpleText.font(size: 13, weight: .medium)
+        return out
+      }
+      classifyButton.configuration = classifyConfig
+    } else {
+      classifyButton.tiebaApplyLegacyStyle(
+        image: classifyIcon,
+        font: TiebaSimpleText.font(size: 13, weight: .medium),
+        cornerRadius: 16,
+        insets: UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10),
+        imagePadding: 4
+      )
     }
-    classifyButton.configuration = classifyConfig
     classifyButton.contentHorizontalAlignment = .leading
     classifyButton.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
     classifyChip.heightAnchor.constraint(greaterThanOrEqualToConstant: 44).isActive = true
@@ -439,23 +470,33 @@ final class TiebaForumHeaderView: UIView, TiebaKindListHeaderView {
   }
 
   private func configureCapsuleButton(_ button: UIButton, style: CapsuleStyle) {
-    var config: UIButton.Configuration
-    switch style {
-    case .prominent: config = .filled()
-    case .tinted: config = .tinted()
-    case .quiet: config = .gray()
+    if #available(iOS 15.0, *) {
+      var config: UIButton.Configuration
+      switch style {
+      case .prominent: config = .filled()
+      case .tinted: config = .tinted()
+      case .quiet: config = .gray()
+      }
+      config.cornerStyle = .capsule
+      config.contentInsets = NSDirectionalEdgeInsets(
+        top: 9, leading: style == .quiet ? 10 : 14, bottom: 9, trailing: style == .quiet ? 10 : 14
+      )
+      config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var out = incoming
+        out.font = TiebaSimpleText.font(size: 13, weight: .semibold)
+        return out
+      }
+      config.titleLineBreakMode = .byTruncatingTail
+      button.configuration = config
+    } else {
+      let hPad: CGFloat = style == .quiet ? 10 : 14
+      button.tiebaApplyLegacyStyle(
+        font: TiebaSimpleText.font(size: 13, weight: .semibold),
+        cornerRadius: 17,
+        insets: UIEdgeInsets(top: 9, left: hPad, bottom: 9, right: hPad),
+        lineBreakMode: .byTruncatingTail
+      )
     }
-    config.cornerStyle = .capsule
-    config.contentInsets = NSDirectionalEdgeInsets(
-      top: 9, leading: style == .quiet ? 10 : 14, bottom: 9, trailing: style == .quiet ? 10 : 14
-    )
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var out = incoming
-      out.font = TiebaSimpleText.font(size: 13, weight: .semibold)
-      return out
-    }
-    config.titleLineBreakMode = .byTruncatingTail
-    button.configuration = config
   }
 
   // MARK: - spec → 视图
@@ -516,36 +557,80 @@ final class TiebaForumHeaderView: UIView, TiebaKindListHeaderView {
     followedChip.isHidden = !isLike
     signButton.isHidden = !isLike || isSigned
     signedChip.isHidden = !isLike || !isSigned
-    var followConfig = followButton.configuration
-    followConfig?.title = "关注"
-    followConfig?.image = UIImage(
+    let followPlusImage = UIImage(
       systemName: "plus",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .bold)
     )
-    followConfig?.imagePadding = 4
-    // 主操作跟随 Tieba 品牌色；页面大面积仍是系统白，不铺蓝灰。
-    followConfig?.baseBackgroundColor = palette.base.primary
-    followConfig?.baseForegroundColor = .systemBackground
-    followButton.configuration = followConfig
+    let signedTitle = contSignNum > 0 ? "已签到 \(contSignNum)天" : "已签到"
+    if #available(iOS 15.0, *) {
+      var followConfig = followButton.configuration
+      followConfig?.title = "关注"
+      followConfig?.image = followPlusImage
+      followConfig?.imagePadding = 4
+      // 主操作跟随 Tieba 品牌色；页面大面积仍是系统白，不铺蓝灰。
+      followConfig?.baseBackgroundColor = palette.base.primary
+      followConfig?.baseForegroundColor = .systemBackground
+      followButton.configuration = followConfig
+      var followedConfig = followedChip.configuration
+      followedConfig?.title = "已关注"
+      followedConfig?.baseBackgroundColor = palette.base.primary.withAlphaComponent(0.12)
+      followedConfig?.baseForegroundColor = TiebaAccessibleColors.metadata
+      followedChip.configuration = followedConfig
+      var signConfig = signButton.configuration
+      signConfig?.title = "签到"
+      // 关注是唯一主操作；签到用中性次级底，不再叠一块蓝色 tint。
+      signConfig?.baseBackgroundColor = palette.base.primary.withAlphaComponent(0.10)
+      signConfig?.baseForegroundColor = TiebaAccessibleColors.metadata
+      signButton.configuration = signConfig
+      var signedConfig = signedChip.configuration
+      signedConfig?.title = signedTitle
+      signedConfig?.baseBackgroundColor = palette.base.primary.withAlphaComponent(0.10)
+      signedConfig?.baseForegroundColor = TiebaAccessibleColors.metadata
+      signedChip.configuration = signedConfig
+    } else {
+      let capsuleFont = TiebaSimpleText.font(size: 13, weight: .semibold)
+      followButton.tiebaApplyLegacyStyle(
+        title: "关注",
+        image: followPlusImage,
+        font: capsuleFont,
+        foregroundColor: .systemBackground,
+        backgroundColor: palette.base.primary,
+        cornerRadius: 17,
+        insets: UIEdgeInsets(top: 9, left: 14, bottom: 9, right: 14),
+        imagePadding: 4,
+        lineBreakMode: .byTruncatingTail
+      )
+      followedChip.tiebaApplyLegacyStyle(
+        title: "已关注",
+        font: capsuleFont,
+        foregroundColor: TiebaAccessibleColors.metadata,
+        backgroundColor: palette.base.primary.withAlphaComponent(0.12),
+        cornerRadius: 17,
+        insets: UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10),
+        lineBreakMode: .byTruncatingTail
+      )
+      signButton.tiebaApplyLegacyStyle(
+        title: "签到",
+        font: capsuleFont,
+        foregroundColor: TiebaAccessibleColors.metadata,
+        backgroundColor: palette.base.primary.withAlphaComponent(0.10),
+        cornerRadius: 17,
+        insets: UIEdgeInsets(top: 9, left: 14, bottom: 9, right: 14),
+        lineBreakMode: .byTruncatingTail
+      )
+      signedChip.tiebaApplyLegacyStyle(
+        title: signedTitle,
+        font: capsuleFont,
+        foregroundColor: TiebaAccessibleColors.metadata,
+        backgroundColor: palette.base.primary.withAlphaComponent(0.10),
+        cornerRadius: 17,
+        insets: UIEdgeInsets(top: 9, left: 10, bottom: 9, right: 10),
+        lineBreakMode: .byTruncatingTail
+      )
+    }
     followButton.accessibilityLabel = "关注\(forumName)吧"
-    var followedConfig = followedChip.configuration
-    followedConfig?.title = "已关注"
-    followedConfig?.baseBackgroundColor = palette.base.primary.withAlphaComponent(0.12)
-    followedConfig?.baseForegroundColor = TiebaAccessibleColors.metadata
-    followedChip.configuration = followedConfig
     followedChip.accessibilityLabel = "取消关注\(forumName)吧"
-    var signConfig = signButton.configuration
-    signConfig?.title = "签到"
-    // 关注是唯一主操作；签到用中性次级底，不再叠一块蓝色 tint。
-    signConfig?.baseBackgroundColor = palette.base.primary.withAlphaComponent(0.10)
-    signConfig?.baseForegroundColor = TiebaAccessibleColors.metadata
-    signButton.configuration = signConfig
     signButton.accessibilityLabel = "签到"
-    var signedConfig = signedChip.configuration
-    signedConfig?.title = contSignNum > 0 ? "已签到 \(contSignNum)天" : "已签到"
-    signedConfig?.baseBackgroundColor = palette.base.primary.withAlphaComponent(0.10)
-    signedConfig?.baseForegroundColor = TiebaAccessibleColors.metadata
-    signedChip.configuration = signedConfig
     signedChip.accessibilityLabel = "已签到"
     signedChip.accessibilityValue = contSignNum > 0 ? "连续\(contSignNum)天" : nil
 
@@ -582,12 +667,25 @@ final class TiebaForumHeaderView: UIView, TiebaKindListHeaderView {
     classifyRow.isHidden = tab != 2
     if tab == 1 {
       let sortType = Int(TiebaSimpleRowParser.double(spec["sortType"]) ?? 0)
-      var config = sortButton.configuration
-      config?.title = sortType == 1 ? "按发帖时间" : "按回复时间"
-      config?.baseForegroundColor = palette.base.text
-      sortButton.configuration = config
+      let sortTitle = sortType == 1 ? "按发帖时间" : "按回复时间"
+      if #available(iOS 15.0, *) {
+        var config = sortButton.configuration
+        config?.title = sortTitle
+        config?.baseForegroundColor = palette.base.text
+        sortButton.configuration = config
+      } else {
+        sortButton.tiebaApplyLegacyStyle(
+          title: sortTitle,
+          image: UIImage(systemName: "arrow.up.arrow.down"),
+          font: TiebaSimpleText.font(size: 14, weight: .medium),
+          foregroundColor: palette.base.text,
+          insets: UIEdgeInsets(top: 4, left: 0, bottom: 4, right: 0),
+          imagePadding: 6,
+          lineBreakMode: .byTruncatingTail
+        )
+      }
       sortButton.accessibilityLabel = "帖子排序"
-      sortButton.accessibilityValue = sortType == 1 ? "按发帖时间" : "按回复时间"
+      sortButton.accessibilityValue = sortTitle
       sortButton.accessibilityHint = "打开排序菜单"
       sortButton.menu = UIMenu(children: [
         sortAction(title: "按回复时间", value: 0, selected: sortType == 0),
@@ -596,30 +694,60 @@ final class TiebaForumHeaderView: UIView, TiebaKindListHeaderView {
     }
     if tab == 2 {
       let label = TiebaSimpleRowParser.nonEmpty(spec["classifyLabel"]) ?? ""
-      var chipConfig = UIButton.Configuration.gray()
-      chipConfig.title = label
-      chipConfig.image = UIImage(systemName: "xmark")
-      chipConfig.imagePlacement = .trailing
-      chipConfig.imagePadding = 6
-      chipConfig.cornerStyle = .capsule
-      chipConfig.buttonSize = .small
-      // 同排序按钮：分类名也不许换行（默认 WordWrapping，被挤就折行）。
-      chipConfig.titleLineBreakMode = .byTruncatingTail
-      chipConfig.baseForegroundColor = palette.base.text
-      chipConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-        var out = incoming
-        out.font = TiebaSimpleText.font(size: 13, weight: .semibold)
-        return out
+      if #available(iOS 15.0, *) {
+        var chipConfig = UIButton.Configuration.gray()
+        chipConfig.title = label
+        chipConfig.image = UIImage(systemName: "xmark")
+        chipConfig.imagePlacement = .trailing
+        chipConfig.imagePadding = 6
+        chipConfig.cornerStyle = .capsule
+        chipConfig.buttonSize = .small
+        // 同排序按钮：分类名也不许换行（默认 WordWrapping，被挤就折行）。
+        chipConfig.titleLineBreakMode = .byTruncatingTail
+        chipConfig.baseForegroundColor = palette.base.text
+        chipConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+          var out = incoming
+          out.font = TiebaSimpleText.font(size: 13, weight: .semibold)
+          return out
+        }
+        classifyChip.configuration = chipConfig
+      } else {
+        classifyChip.tiebaApplyLegacyStyle(
+          title: label,
+          image: UIImage(
+            systemName: "xmark",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
+          ),
+          font: TiebaSimpleText.font(size: 13, weight: .semibold),
+          foregroundColor: palette.base.text,
+          backgroundColor: .tertiarySystemFill,
+          cornerRadius: 15,
+          insets: UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10),
+          imagePadding: 6,
+          imageTrailing: true,
+          lineBreakMode: .byTruncatingTail
+        )
       }
-      classifyChip.configuration = chipConfig
       classifyChip.isHidden = label.isEmpty
       classifyChip.accessibilityLabel = label.isEmpty ? nil : "清除分类"
       classifyButton.isHidden = !(TiebaSimpleRowParser.bool(spec["hasClassifies"]) ?? false)
       classifyButton.accessibilityLabel = "选择分类"
-      var config = classifyButton.configuration
-      config?.title = "分类"
-      config?.baseForegroundColor = palette.base.text
-      classifyButton.configuration = config
+      if #available(iOS 15.0, *) {
+        var config = classifyButton.configuration
+        config?.title = "分类"
+        config?.baseForegroundColor = palette.base.text
+        classifyButton.configuration = config
+      } else {
+        classifyButton.tiebaApplyLegacyStyle(
+          title: "分类",
+          image: UIImage(systemName: "line.3.horizontal.decrease.circle"),
+          font: TiebaSimpleText.font(size: 13, weight: .medium),
+          foregroundColor: palette.base.text,
+          cornerRadius: 16,
+          insets: UIEdgeInsets(top: 6, left: 10, bottom: 6, right: 10),
+          imagePadding: 4
+        )
+      }
     }
     heightCache = nil
     invalidateIntrinsicContentSize()
@@ -702,18 +830,31 @@ final class TiebaForumHeaderView: UIView, TiebaKindListHeaderView {
   private func updateAXSegmentSelection(_ selectedIndex: Int) {
     let titles = ["热门", "最新", "精品"]
     for (index, button) in axSegmentButtons.enumerated() {
-      var config = button.configuration ?? .plain()
-      config.title = titles[index]
-      config.image = index == selectedIndex
+      let checkImage = index == selectedIndex
         ? UIImage(
           systemName: "checkmark",
           withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
         )
         : nil
-      config.baseForegroundColor = index == selectedIndex
+      let foreground = index == selectedIndex
         ? palette.base.text
         : TiebaAccessibleColors.metadata
-      button.configuration = config
+      if #available(iOS 15.0, *) {
+        var config = button.configuration ?? .plain()
+        config.title = titles[index]
+        config.image = checkImage
+        config.baseForegroundColor = foreground
+        button.configuration = config
+      } else {
+        button.tiebaApplyLegacyStyle(
+          title: titles[index],
+          image: checkImage,
+          font: TiebaSimpleText.font(size: 15, weight: .semibold),
+          foregroundColor: foreground,
+          insets: UIEdgeInsets(top: 10, left: 10, bottom: 10, right: 10),
+          imagePadding: 8
+        )
+      }
       button.accessibilityTraits = index == selectedIndex
         ? [.button, .selected]
         : .button

@@ -85,10 +85,10 @@ final class TiebaPostRowView: UIView {
   /// 链接按压识别器（delegate 判据要用到它：只按在链接上才成立）。
   private var linkPressRecognizer: UILongPressGestureRecognizer?
   private var selectionMenu: UIMenu?
-  private var selectionMenuInteraction: UIEditMenuInteraction?
+  private var selectionMenuInteraction: AnyObject?
   /// 主贴标题的长按菜单（标题是 UILabel，不走正文的 TextNode 选择层，单独挂一套）。
   private var titleMenu: UIMenu?
-  private var titleMenuInteraction: UIEditMenuInteraction?
+  private var titleMenuInteraction: AnyObject?
   private let blockedTipView = UIView()
   private let blockedTipLabel = UILabel()
   private let blockedTipIcon = UIImageView()
@@ -521,9 +521,11 @@ final class TiebaPostRowView: UIView {
     )
     titlePress.minimumPressDuration = 0.35
     titleLabel.addGestureRecognizer(titlePress)
-    let titleMenuInteraction = UIEditMenuInteraction(delegate: self)
-    titleLabel.addInteraction(titleMenuInteraction)
-    self.titleMenuInteraction = titleMenuInteraction
+    if #available(iOS 16.0, *) {
+      let titleMenuInteraction = UIEditMenuInteraction(delegate: self)
+      titleLabel.addInteraction(titleMenuInteraction)
+      self.titleMenuInteraction = titleMenuInteraction
+    }
     addSubview(titleLabel)
     addSubview(avatarControl)
     avatarControl.addTarget(self, action: #selector(handleAvatar), for: .touchUpInside)
@@ -592,7 +594,9 @@ final class TiebaPostRowView: UIView {
         self?.presentSelectionMenu(on: anchor, rect: rect, items: items)
       },
       dismissMenu: { [weak self] in
-        self?.selectionMenuInteraction?.dismissMenu()
+        if #available(iOS 16.0, *) {
+          (self?.selectionMenuInteraction as? UIEditMenuInteraction)?.dismissMenu()
+        }
       },
       performAction: { [weak self] string, action in
         self?.performSelectionAction(string: string, action: action)
@@ -619,10 +623,12 @@ final class TiebaPostRowView: UIView {
     selectionNode.addGestureRecognizer(linkPress)
     selectionNode.addGestureRecognizer(textTap)
     // 编辑菜单（拷贝/全选/查询…）走系统的 UIEditMenuInteraction：装配期就挂到选择层上，
-    // 长按选词时由 presentSelectionMenu 弹出（自绘选择没有系统文本框那套免费菜单，必须自己装这一件）。
-    let editMenuInteraction = UIEditMenuInteraction(delegate: self)
-    selectionNode.addInteraction(editMenuInteraction)
-    selectionMenuInteraction = editMenuInteraction
+    // 长按选词时由 presentSelectionMenu 弹出（iOS 14–15 走 actionSheet 回落）。
+    if #available(iOS 16.0, *) {
+      let editMenuInteraction = UIEditMenuInteraction(delegate: self)
+      selectionNode.addInteraction(editMenuInteraction)
+      selectionMenuInteraction = editMenuInteraction
+    }
     addSubview(selectionNode)
     textSelectionNode = selectionNode
 
@@ -1278,17 +1284,32 @@ final class TiebaPostRowView: UIView {
     let text = titleLabel.attributedText?.string ?? titleLabel.text ?? ""
     guard text.isEmpty == false else { return }
     TiebaSceneHaptics.fire("long-press")
-    titleMenu = UIMenu(children: [
-      UIAction(title: "复制标题", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
-        self?.onEvent?(.copyTitle)
-      }
-    ])
-    titleMenuInteraction?.presentEditMenu(
-      with: UIEditMenuConfiguration(
-        identifier: nil,
-        sourcePoint: recognizer.location(in: titleLabel)
+    if #available(iOS 16.0, *) {
+      titleMenu = UIMenu(children: [
+        UIAction(title: "复制标题", image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in
+          self?.onEvent?(.copyTitle)
+        }
+      ])
+      (titleMenuInteraction as? UIEditMenuInteraction)?.presentEditMenu(
+        with: UIEditMenuConfiguration(
+          identifier: nil,
+          sourcePoint: recognizer.location(in: titleLabel)
+        )
       )
-    )
+    } else {
+      guard let presenter = TiebaViewHosts.viewController(for: self) else { return }
+      let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+      sheet.addAction(UIAlertAction(title: "复制标题", style: .default) { [weak self] _ in
+        self?.onEvent?(.copyTitle)
+      })
+      sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
+      if let popover = sheet.popoverPresentationController {
+        let point = recognizer.location(in: titleLabel)
+        popover.sourceView = titleLabel
+        popover.sourceRect = CGRect(x: point.x, y: point.y, width: 1, height: 1)
+      }
+      presenter.present(sheet, animated: true)
+    }
   }
 
   @objc private func handleMenu() {
@@ -1516,15 +1537,34 @@ extension TiebaPostRowView {
   }
 
   /// 选择菜单：交给系统的 UIEditMenuInteraction 呈现（与系统文本框同一套观感），菜单项由选择层给。
+  /// iOS 14–15 无 UIEditMenuInteraction，回落系统 actionSheet 让用户仍可拷贝/全选/查询/分享。
   private func presentSelectionMenu(on anchor: UIView, rect: CGRect, items: [TiebaTextSelectionMenuItem]) {
-    selectionMenu = UIMenu(children: items.map { item in
-      UIAction(title: item.title) { _ in item.action() }
-    })
-    // anchor 就是交互挂在的选择层；交互在装配期已 add（见 buildSubviews），这里只负责弹。
-    // 矩形 rect 也在选择层坐标里（的选择高亮矩形），present 时才 add 有注册时序风险。
-    selectionMenuInteraction?.presentEditMenu(
-      with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.midY))
-    )
+    if #available(iOS 16.0, *) {
+      selectionMenu = UIMenu(children: items.map { item in
+        UIAction(title: item.title) { _ in item.action() }
+      })
+      // anchor 就是交互挂在的选择层；交互在装配期已 add（见 buildSubviews），这里只负责弹。
+      // 矩形 rect 也在选择层坐标里（的选择高亮矩形），present 时才 add 有注册时序风险。
+      (selectionMenuInteraction as? UIEditMenuInteraction)?.presentEditMenu(
+        with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.midY))
+      )
+    } else {
+      guard !items.isEmpty, let presenter = TiebaViewHosts.viewController(for: self) else { return }
+      let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
+      for item in items {
+        sheet.addAction(UIAlertAction(title: item.title, style: .default) { _ in
+          item.action()
+        })
+      }
+      sheet.addAction(UIAlertAction(title: "取消", style: .cancel) { [weak self] _ in
+        self?.textSelectionNode?.cancelSelection()
+      })
+      if let popover = sheet.popoverPresentationController {
+        popover.sourceView = anchor
+        popover.sourceRect = rect
+      }
+      presenter.present(sheet, animated: true)
+    }
   }
 
   /// 菜单动作：拷贝走 TiebaClipboard、分享走 TiebaShareSheet、查询走系统词典 —— 全是系统件。
@@ -1584,6 +1624,7 @@ extension TiebaPostRowView: UIGestureRecognizerDelegate {
   }
 }
 
+@available(iOS 16.0, *)
 extension TiebaPostRowView: @MainActor UIEditMenuInteractionDelegate {
   func editMenuInteraction(
     _ interaction: UIEditMenuInteraction,

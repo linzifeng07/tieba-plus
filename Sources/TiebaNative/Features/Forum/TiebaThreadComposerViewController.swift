@@ -50,11 +50,11 @@ final class TiebaThreadComposerViewController: UIViewController, UITextViewDeleg
     self.onPublished = onPublished
     super.init(nibName: nil, bundle: nil)
     modalPresentationStyle = .pageSheet
-    if let sheet = sheetPresentationController {
-      sheet.detents = [.large()]
-      sheet.prefersGrabberVisible = true
-      sheet.preferredCornerRadius = 28
-    }
+    tiebaConfigureSheet(
+      detents: [.large],
+      prefersGrabberVisible: true,
+      preferredCornerRadius: 28
+    )
   }
 
   @available(*, unavailable)
@@ -103,13 +103,24 @@ final class TiebaThreadComposerViewController: UIViewController, UITextViewDeleg
     titleLabel.textAlignment = .center
     titleLabel.lineBreakMode = .byTruncatingTail
 
-    var publishConfig = UIButton.Configuration.filled()
-    publishConfig.title = "发布"
-    publishConfig.cornerStyle = .capsule
-    publishConfig.baseBackgroundColor = tint
-    publishConfig.baseForegroundColor = .white
-    publishConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
-    publishButton.configuration = publishConfig
+    if #available(iOS 15.0, *) {
+      var publishConfig = UIButton.Configuration.filled()
+      publishConfig.title = "发布"
+      publishConfig.cornerStyle = .capsule
+      publishConfig.baseBackgroundColor = tint
+      publishConfig.baseForegroundColor = .white
+      publishConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
+      publishButton.configuration = publishConfig
+    } else {
+      publishButton.tiebaApplyLegacyStyle(
+        title: "发布",
+        font: .systemFont(ofSize: 15, weight: .semibold),
+        foregroundColor: .white,
+        backgroundColor: tint,
+        cornerRadius: 15,
+        insets: UIEdgeInsets(top: 6, left: 16, bottom: 6, right: 16)
+      )
+    }
     publishButton.addTarget(self, action: #selector(handlePublish), for: .touchUpInside)
 
     spinner.hidesWhenStopped = true

@@ -93,14 +93,26 @@ public final class TiebaMainTabBarController: UITabBarController {
     applyTheme(theme)
     // 分屏 / Slide Over / iPhone Duo 折叠展开改尺寸类别不会总是走 viewWillTransition，
     // 需同时观察水平与垂直 Size Class（展开内屏为 regular×regular，直板机横屏为 regular×compact）。
-    registerForTraitChanges([
-      UITraitHorizontalSizeClass.self,
-      UITraitVerticalSizeClass.self,
-    ]) { (self: Self, _: UITraitCollection) in
-      self.configureSidebar()
+    if #available(iOS 17.0, *) {
+      registerForTraitChanges([
+        UITraitHorizontalSizeClass.self,
+        UITraitVerticalSizeClass.self,
+      ]) { (self: Self, _: UITraitCollection) in
+        self.configureSidebar()
+      }
     }
     // 底栏不发按压手势：底栏项的视图层级不是公开的 UIControl 保证（栏内 hitTest
     // 找不到 UIControl ⇒ 手势永远不发触觉）。底栏触觉由下面的 delegate 回调发。
+  }
+
+  public override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    guard #unavailable(iOS 17.0) else { return }
+    if previousTraitCollection?.horizontalSizeClass != traitCollection.horizontalSizeClass
+      || previousTraitCollection?.verticalSizeClass != traitCollection.verticalSizeClass
+    {
+      configureSidebar()
+    }
   }
 
   public override func viewWillAppear(_ animated: Bool) {
@@ -564,9 +576,9 @@ public final class TiebaRouteHostViewController: UIViewController {
     if sv !== trackedContentScrollView {
       trackedContentScrollView = sv
       // Swift 侧名字是 setContentScrollView(_:for:)（ObjC 选择子是
-      // setContentScrollView:forEdge:，SDK 做了 NS_SWIFT_NAME 重命名）。
-      setContentScrollView(sv, for: .top)
-      setContentScrollView(sv, for: .bottom)
+      // setContentScrollView:forEdge:，SDK 做了 NS_SWIFT_NAME 重命名）；iOS 14 走无操作降级。
+      tiebaSetContentScrollView(sv, for: .top)
+      tiebaSetContentScrollView(sv, for: .bottom)
       normalizeScrollsToTop(primary: sv)
       // 主滚动视图换人 = chrome 相关结构变化（骨架 → 列表、加载完成换数据）：
       // 标脏让重扫把顶/底边效果挂到新列表上。放在这里而不是靠滚动件挂载事件，

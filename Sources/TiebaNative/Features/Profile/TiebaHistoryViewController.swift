@@ -13,7 +13,7 @@ final class TiebaHistoryViewController: UIViewController, TiebaNativeScreen {
   private let topBar = UIView()
   private let segmented = UISegmentedControl(items: ["贴子记录", "经过贴吧"])
   private let clearButton = UIButton(type: .system)
-  private let stateView = UIContentUnavailableView(configuration: .loading())
+  private let stateView = TiebaUnavailableView()
   /// 首屏浏览记录骨架（原 history.tsx SkeletonList variant="thread" count={6}）
   private let skeletonView = TiebaSkeletonList(variant: .thread, count: 6)
 
@@ -112,18 +112,32 @@ final class TiebaHistoryViewController: UIViewController, TiebaNativeScreen {
     // 同款见 Features/Home/TiebaHomeViewController.swift 的搜索胶囊与两颗圆钮、
     // UI/ListKit/TiebaKindListParts.swift 的「重试」；圆角档 .capsule 与前景色沿用原值。
     // 降级：.glass() 是 iOS 26 起；17 退回经典 gray（标题/图标/胶囊/字号逐值不变）。
-    var config: UIButton.Configuration =
-      if #available(iOS 26.0, *) { .glass() } else { .gray() }
-    config.title = "清除全部"
-    config.image = UIImage(
+    let trashIcon = UIImage(
       systemName: "trash",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)
     )
-    config.imagePadding = 5
-    config.cornerStyle = .capsule
-    config.buttonSize = .small
-    config.baseForegroundColor = .secondaryLabel
-    clearButton.configuration = config
+    if #available(iOS 15.0, *) {
+      var config: UIButton.Configuration =
+        if #available(iOS 26.0, *) { .glass() } else { .gray() }
+      config.title = "清除全部"
+      config.image = trashIcon
+      config.imagePadding = 5
+      config.cornerStyle = .capsule
+      config.buttonSize = .small
+      config.baseForegroundColor = .secondaryLabel
+      clearButton.configuration = config
+    } else {
+      clearButton.tiebaApplyLegacyStyle(
+        title: "清除全部",
+        image: trashIcon,
+        font: .systemFont(ofSize: 14, weight: .medium),
+        foregroundColor: .secondaryLabel,
+        backgroundColor: .secondarySystemFill,
+        cornerRadius: 14,
+        insets: UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10),
+        imagePadding: 5
+      )
+    }
     clearButton.accessibilityLabel = "清除全部记录"
     clearButton.addTarget(self, action: #selector(handleClearAll), for: .touchUpInside)
     clearButton.setContentHuggingPriority(.required, for: .horizontal)

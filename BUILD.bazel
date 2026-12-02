@@ -21,7 +21,7 @@ ios_application(
         "ipad",
     ],
     infoplists = ["//TiebaLite:app_info_plist"],
-    minimum_os_version = "17.0",
+    minimum_os_version = "14.0",
     # Unset unless --config=device (or --define=apple.device_signing=1) is passed.
     provisioning_profile = select({
         "//TiebaLite:device_signing": "//Signing:profile_app",
@@ -75,9 +75,9 @@ out="$$PWD/$@"
 tmp="$$(mktemp -d)"
 trap 'rm -rf "$$tmp"' EXIT
 unzip -q "$$ipa" -d "$$tmp"
-# 只剥 Mach-O（主二进制、PlugIns/*.appex、Frameworks/*）：-x 去本地符号，保留动态
-# 链接需要的全局符号（与 Xcode 的 Non-Global 档一致；-s 更狠但没必要）。
-find "$$tmp/Payload" -type f -print0 | while IFS= read -r -d '' file; do
+# 只剥主二进制与 PlugIns/*.appex 里的 Mach-O，跳过 Frameworks/*.dylib（如 iOS 14 向后兼容的
+# libswift_Concurrency.dylib：苹果官方已预剥离且带标准页对齐，无需再次 strip）。
+find "$$tmp/Payload" -type f ! -path '*/Frameworks/*' -print0 | while IFS= read -r -d '' file; do
   case "$$(file -b "$$file")" in
     Mach-O*) xcrun strip -x "$$file" ;;
   esac

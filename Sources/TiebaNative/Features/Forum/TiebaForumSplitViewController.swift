@@ -26,7 +26,7 @@ final class TiebaForumSplitViewController: UIViewController, TiebaNativeScreen {
   private let detailContainer = UIView()
   private let pill = TiebaPhotoBrowserPillView()
 
-  private var traitRegistration: UITraitChangeRegistration?
+  private var traitRegistration: AnyObject?
 
   private lazy var splitModeItem: UIBarButtonItem = {
     let item = UIBarButtonItem(
@@ -154,11 +154,24 @@ final class TiebaForumSplitViewController: UIViewController, TiebaNativeScreen {
     lastCanShowSplit = canShowSplit
     updateSplitModeItemAppearance()
 
-    traitRegistration = registerForTraitChanges([
-      UITraitHorizontalSizeClass.self,
-      UITraitVerticalSizeClass.self,
-    ]) { (controller: TiebaForumSplitViewController, _: UITraitCollection) in
-      controller.view.setNeedsLayout()
+    if #available(iOS 17.0, *) {
+      traitRegistration = registerForTraitChanges([
+        UITraitHorizontalSizeClass.self,
+        UITraitVerticalSizeClass.self,
+      ]) { (controller: TiebaForumSplitViewController, _: UITraitCollection) in
+        controller.view.setNeedsLayout()
+      }
+    }
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    guard let previousTraitCollection else { return }
+    if previousTraitCollection.horizontalSizeClass != traitCollection.horizontalSizeClass
+      || previousTraitCollection.verticalSizeClass != traitCollection.verticalSizeClass
+    {
+      view.setNeedsLayout()
     }
   }
 

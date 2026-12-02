@@ -149,14 +149,24 @@ final class TiebaPhotoBrowserChromeOverlay: UIView, JXPhotoBrowserOverlay {
       systemName: symbol,
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: weight)
     )
-    // 系统液态玻璃圆钮；17 退回经典 gray（白前景/胶囊/尺寸逐值不变）。
-    // 降级：.glass() 是 iOS 26 起。
-    var config: UIButton.Configuration =
-      if #available(iOS 26.0, *) { .glass() } else { .gray() }
-    config.image = image
-    config.baseForegroundColor = .white
-    config.cornerStyle = .capsule
-    button.configuration = config
+    if #available(iOS 15.0, *) {
+      // 系统液态玻璃圆钮；15–25 退回经典 gray（白前景/胶囊/尺寸逐值不变）。
+      // 降级：.glass() 是 iOS 26 起。
+      var config: UIButton.Configuration =
+        if #available(iOS 26.0, *) { .glass() } else { .gray() }
+      config.image = image
+      config.baseForegroundColor = .white
+      config.cornerStyle = .capsule
+      button.configuration = config
+    } else {
+      button.tiebaApplyLegacyStyle(
+        image: image,
+        foregroundColor: .white,
+        backgroundColor: UIColor.black.withAlphaComponent(0.35),
+        cornerRadius: Self.buttonSize / 2,
+        insets: .zero
+      )
+    }
     button.accessibilityLabel = label
     // A1：玻璃圆钮进顶栏的玻璃容器（三枚圆钮同一个 UIGlassContainerEffect）。
     glassHost.contentView.addSubview(button)

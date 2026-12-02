@@ -173,13 +173,22 @@ public enum TiebaFont {
         var updatedDescriptor: UIFontDescriptor? = descriptor.withSymbolicTraits(symbolicTraits)
         if traits.contains(.monospacedNumbers) {
             // 等宽数字必须走 featureSettings：kNumberSpacingType + kMonospacedNumbersSelector
-            //（见文件头改动 6：键名用 iOS 15 起的 .type / .selector，旧名语义相反且已废弃）。
-            updatedDescriptor = updatedDescriptor?.addingAttributes([
-                UIFontDescriptor.AttributeName.featureSettings: [
-                    [UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
-                     UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]
-                ]
-            ])
+            //（iOS 15+ 用 .type / .selector；iOS 14 回落 .typeIdentifier / .featureIdentifier）。
+            if #available(iOS 15.0, *) {
+                updatedDescriptor = updatedDescriptor?.addingAttributes([
+                    UIFontDescriptor.AttributeName.featureSettings: [
+                        [UIFontDescriptor.FeatureKey.type: kNumberSpacingType,
+                         UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]
+                    ]
+                ])
+            } else {
+                updatedDescriptor = updatedDescriptor?.addingAttributes([
+                    UIFontDescriptor.AttributeName.featureSettings: [
+                        [UIFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
+                         UIFontDescriptor.FeatureKey.featureIdentifier: kMonospacedNumbersSelector]
+                    ]
+                ])
+            }
         }
         switch design {
         case .serif:
@@ -197,7 +206,7 @@ public enum TiebaFont {
                 UIFontDescriptor.AttributeName.traits: [UIFontDescriptor.TraitKey.weight: weight.weight]
             ])
         }
-        if width != .standard {
+        if #available(iOS 16.0, *), width != .standard {
             updatedDescriptor = updatedDescriptor?.addingAttributes([
                 UIFontDescriptor.AttributeName.traits: [UIFontDescriptor.TraitKey.width: width.width]
             ])

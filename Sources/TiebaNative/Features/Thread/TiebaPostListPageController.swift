@@ -10,24 +10,36 @@
 import UIKit
 
 class TiebaPostListPageController: UIViewController {
-  private var contentSizeRegistration: UITraitChangeRegistration?
+  private var contentSizeRegistration: AnyObject?
 
   override func viewDidLoad() {
     super.viewDidLoad()
     // iOS Settings 里改字号的实时回归：只重排当前行模型/量高，不重建数据源。
-    contentSizeRegistration = registerForTraitChanges([
-      UITraitPreferredContentSizeCategory.self,
-    ]) { (self: TiebaPostListPageController, _: UITraitCollection) in
+    if #available(iOS 17.0, *) {
+      contentSizeRegistration = registerForTraitChanges([
+        UITraitPreferredContentSizeCategory.self,
+      ]) { (self: TiebaPostListPageController, _: UITraitCollection) in
+        TiebaTypography.invalidateForSystemContentSizeCategoryChange()
+        self.discardReuseMemoForAppearance()
+        self.publish(fresh: true)
+      }
+    }
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    if previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory {
       TiebaTypography.invalidateForSystemContentSizeCategoryChange()
-      self.discardReuseMemoForAppearance()
-      self.publish(fresh: true)
+      discardReuseMemoForAppearance()
+      publish(fresh: true)
     }
   }
 
   // MARK: - 共享子视图
 
   let list = TiebaKindListContentView()
-  let stateView = UIContentUnavailableView(configuration: .loading())
+  let stateView = TiebaUnavailableView()
   let pill = TiebaPhotoBrowserPillView()
   /// 首屏骨架（形状/数量各页不同；首次访问时按子类覆写值创建）。
   private(set) lazy var skeletonView = TiebaSkeletonList(variant: skeletonVariant, count: skeletonCount)
@@ -351,26 +363,17 @@ class TiebaPostListPageController: UIViewController {
     case .loading:
       // 首次加载且无行：骨架（原 loading && rows.length === 0 分支）
       showsLoadingSkeleton = true
-      stateView.configuration = UIContentUnavailableConfiguration.loading()
+      stateView.showLoading()
     case .empty:
-      var config = UIContentUnavailableConfiguration.empty()
-      config.image = UIImage(systemName: "bubble.left")
-      config.text = "暂无回复"
-      config.secondaryText = emptySecondaryText
-      stateView.configuration = config
+      stateView.showEmpty(
+        image: "bubble.left",
+        text: "暂无回复",
+        secondaryText: emptySecondaryText
+      )
     case .error(let message):
-      var config = UIContentUnavailableConfiguration.empty()
-      config.image = UIImage(systemName: "exclamationmark.triangle")
-      config.text = "加载失败"
-      config.secondaryText = message
-      var button = UIButton.Configuration.borderedProminent()
-      button.title = "重试"
-      config.button = button
-      config.buttonProperties.primaryAction = UIAction { [weak self] _ in
-        TiebaSceneHaptics.fire("press")
+      stateView.showError(message) { [weak self] in
         self?.reload()
       }
-      stateView.configuration = config
     }
     stateView.isHidden = showsLoadingSkeleton
     skeletonView.isHidden = !showsLoadingSkeleton

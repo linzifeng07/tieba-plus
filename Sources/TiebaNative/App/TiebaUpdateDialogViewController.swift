@@ -83,6 +83,14 @@ final class TiebaUpdateDialogViewController: UIViewController {
     super.viewDidLayoutSubviews()
     // width: '100%', maxWidth: 420（backdrop padding 24）。
     cardWidthConstraint?.constant = min(420, view.bounds.width - 48)
+    if #unavailable(iOS 15.0) {
+      for button in [openReleaseButton, closeButton] {
+        let radius = button.bounds.height / 2
+        if radius > 0, button.layer.cornerRadius != radius {
+          button.layer.cornerRadius = radius
+        }
+      }
+    }
   }
 
   // MARK: - 布局
@@ -169,17 +177,26 @@ final class TiebaUpdateDialogViewController: UIViewController {
   /// 按钮形态：padding 16/9 + 胶囊圆角 + 14pt semibold（原 button/buttonText 样式）。
   /// 主色底/白字由刷新时按当前主题填（主题色不是常量）。
   private func configure(button: UIButton, title: String) {
-    var config = UIButton.Configuration.plain()
-    config.title = title
-    config.background.cornerRadius = 0
-    config.cornerStyle = .capsule  // RadiusStyle.capsule
-    config.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16)
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = .systemFont(ofSize: 14, weight: .semibold)
-      return outgoing
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.title = title
+      config.background.cornerRadius = 0
+      config.cornerStyle = .capsule  // RadiusStyle.capsule
+      config.contentInsets = NSDirectionalEdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16)
+      config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = .systemFont(ofSize: 14, weight: .semibold)
+        return outgoing
+      }
+      button.configuration = config
+    } else {
+      button.tiebaApplyLegacyStyle(
+        title: title,
+        font: .systemFont(ofSize: 14, weight: .semibold),
+        cornerRadius: 17.5,
+        insets: UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16)
+      )
     }
-    button.configuration = config
     button.setContentHuggingPriority(.required, for: .horizontal)
     button.setContentCompressionResistancePriority(.required, for: .horizontal)
   }
@@ -234,10 +251,27 @@ final class TiebaUpdateDialogViewController: UIViewController {
 
     openReleaseButton.isHidden = !(status == .done && release != nil)
     // 主色跟随应用内主题（原 colors.primary / colors.text / colors.background）。
-    openReleaseButton.configuration?.baseForegroundColor = .white
-    openReleaseButton.configuration?.background.backgroundColor = theme.tint
-    closeButton.configuration?.baseForegroundColor = .label
-    closeButton.configuration?.background.backgroundColor = theme.background
+    if #available(iOS 15.0, *) {
+      openReleaseButton.configuration?.baseForegroundColor = .white
+      openReleaseButton.configuration?.background.backgroundColor = theme.tint
+      closeButton.configuration?.baseForegroundColor = .label
+      closeButton.configuration?.background.backgroundColor = theme.background
+    } else {
+      openReleaseButton.tiebaApplyLegacyStyle(
+        title: "在浏览器中打开",
+        font: .systemFont(ofSize: 14, weight: .semibold),
+        foregroundColor: .white,
+        backgroundColor: theme.tint,
+        insets: UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16)
+      )
+      closeButton.tiebaApplyLegacyStyle(
+        title: "关闭",
+        font: .systemFont(ofSize: 14, weight: .semibold),
+        foregroundColor: .label,
+        backgroundColor: theme.background,
+        insets: UIEdgeInsets(top: 9, left: 16, bottom: 9, right: 16)
+      )
+    }
 
     // 错误反馈抖动（UI/Drawing/TiebaShakeAnimation.swift）：只在「屏上由非失败变成失败」时抖一次。
     // 打开时就已经失败不抖 —— 那时正在播呈现动画，抖了会打架；标题本身已写明"检查更新失败"。
@@ -296,6 +330,9 @@ final class TiebaUpdateDialogViewController: UIViewController {
     let baseAttributes: [NSAttributedString.Key: Any] = [
       .font: baseFont, .paragraphStyle: paragraph, .foregroundColor: UIColor.secondaryLabel,
     ]
+    guard #available(iOS 15.0, *) else {
+      return legacyNotesAttributed(markdown, baseAttributes: baseAttributes)
+    }
     guard let parsed = try? AttributedString(markdown: markdown) else {
       // 解析失败极罕见（markdown 是本地字符串）：按原文展示，不做有损清洗。
       return NSAttributedString(string: markdown, attributes: baseAttributes)
@@ -330,6 +367,84 @@ final class TiebaUpdateDialogViewController: UIViewController {
       output.append(NSAttributedString(string: text, attributes: attributes))
     }
     return output
+  }
+
+  /// iOS 14 降级渲染（无 AttributedString(markdown:)）：处理常见 Release 说明
+  /// （标题 / 无序列表 "· " / 行内加粗与代码），保持与 iOS 15+ 一致的字号与行高。
+  private static func legacyNotesAttributed(
+    _ markdown: String,
+    baseAttributes: [NSAttributedString.Key: Any]
+  ) -> NSAttributedString {
+    let boldFont = UIFont.systemFont(ofSize: 13, weight: .semibold)
+    let codeFont = UIFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    let lines = markdown
+      .replacingOccurrences(of: "\r\n", with: "\n")
+      .components(separatedBy: "\n")
+    let output = NSMutableAttributedString()
+    for (index, rawLine) in lines.enumerated() {
+      if index > 0 {
+        output.append(NSAttributedString(string: "\n", attributes: baseAttributes))
+      }
+      let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+      if trimmed.isEmpty { continue }
+
+      let hashes = trimmed.prefix(while: { $0 == "#" })
+      if !hashes.isEmpty, hashes.count <= 6, trimmed.dropFirst(hashes.count).first == " " {
+        let heading = trimmed.dropFirst(hashes.count + 1).trimmingCharacters(in: .whitespaces)
+        var attrs = baseAttributes
+        attrs[.font] = boldFont
+        output.append(NSAttributedString(string: heading, attributes: attrs))
+        continue
+      }
+
+      var content = rawLine
+      if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
+        content = "· " + String(trimmed.dropFirst(2))
+      }
+      appendLegacyInline(
+        content,
+        into: output,
+        baseAttributes: baseAttributes,
+        boldFont: boldFont,
+        codeFont: codeFont
+      )
+    }
+    return output
+  }
+
+  private static func appendLegacyInline(
+    _ text: String,
+    into output: NSMutableAttributedString,
+    baseAttributes: [NSAttributedString.Key: Any],
+    boldFont: UIFont,
+    codeFont: UIFont
+  ) {
+    var cursor = text.startIndex
+    while cursor < text.endIndex {
+      let remaining = text[cursor...]
+      if remaining.hasPrefix("**"),
+        let close = text.range(of: "**", range: text.index(cursor, offsetBy: 2)..<text.endIndex)
+      {
+        let inner = String(text[text.index(cursor, offsetBy: 2)..<close.lowerBound])
+        var attrs = baseAttributes
+        attrs[.font] = boldFont
+        output.append(NSAttributedString(string: inner, attributes: attrs))
+        cursor = close.upperBound
+      } else if remaining.hasPrefix("`"),
+        let close = text.range(of: "`", range: text.index(after: cursor)..<text.endIndex)
+      {
+        let inner = String(text[text.index(after: cursor)..<close.lowerBound])
+        var attrs = baseAttributes
+        attrs[.font] = codeFont
+        output.append(NSAttributedString(string: inner, attributes: attrs))
+        cursor = close.upperBound
+      } else {
+        let nextSpecial = text[text.index(after: cursor)...].firstIndex(where: { $0 == "*" || $0 == "`" })
+          ?? text.endIndex
+        output.append(NSAttributedString(string: String(text[cursor..<nextSpecial]), attributes: baseAttributes))
+        cursor = nextSpecial
+      }
+    }
   }
 
   /// 行高对齐（原样式 lineHeight 18）：UILabel 没有 lineHeight，用段落样式给；

@@ -17,7 +17,21 @@ import CryptoKit
 #if DEBUG
 import os
 private let tiebaNetworkPerfLog = Logger(subsystem: "com.tiebalite.app", category: "network-perf")
-private let tiebaNetworkSignposter = OSSignposter(subsystem: "com.tiebalite.app", category: "network-perf")
+
+@available(iOS 15.0, *)
+private enum TiebaNetworkSignpost {
+  static let signposter = OSSignposter(subsystem: "com.tiebalite.app", category: "network-perf")
+}
+
+private func beginTiebaNetworkSignpost() -> (@Sendable () -> Void)? {
+  guard #available(iOS 15.0, *) else { return nil }
+  let signposter = TiebaNetworkSignpost.signposter
+  let signpostID = signposter.makeSignpostID()
+  let interval = signposter.beginInterval("TiebaHTTPRequest", id: signpostID)
+  return {
+    signposter.endInterval("TiebaHTTPRequest", interval)
+  }
+}
 #endif
 
 /// raw 通道的错误（multipart 构造 / host 门禁）。strict 入口的状态码错误是
@@ -422,10 +436,9 @@ final class TiebaHttpClient: @unchecked Sendable {
   ) async throws -> TiebaHttpTransportResponse {
 #if DEBUG
     let started = DispatchTime.now().uptimeNanoseconds
-    let signpostID = tiebaNetworkSignposter.makeSignpostID()
-    let interval = tiebaNetworkSignposter.beginInterval("TiebaHTTPRequest", id: signpostID)
+    let endSignpost = beginTiebaNetworkSignpost()
     defer {
-      tiebaNetworkSignposter.endInterval("TiebaHTTPRequest", interval)
+      endSignpost?()
     }
 #endif
 

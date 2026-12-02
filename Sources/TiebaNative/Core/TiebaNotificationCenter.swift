@@ -26,6 +26,24 @@ import UIKit
 import UserNotifications
 import os
 
+/// 跨 iOS 14–27 的通知打断级别（系统 `UNNotificationInterruptionLevel` 仅 iOS 15+）。
+enum TiebaNotificationInterruptionLevel: Sendable {
+  case passive
+  case active
+  case timeSensitive
+  case critical
+
+  @available(iOS 15.0, *)
+  var systemValue: UNNotificationInterruptionLevel {
+    switch self {
+    case .passive: return .passive
+    case .active: return .active
+    case .timeSensitive: return .timeSensitive
+    case .critical: return .critical
+    }
+  }
+}
+
 // public：app target（tiebalite）经 import TiebaNative 调用 cold-start 响应入口。
 public final class TiebaNotificationCenter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
   public static let shared = TiebaNotificationCenter()
@@ -200,7 +218,7 @@ public final class TiebaNotificationCenter: NSObject, UNUserNotificationCenterDe
     body: String,
     playSound: Bool = false,
     badge: Int? = nil,
-    interruptionLevel: UNNotificationInterruptionLevel? = nil,
+    interruptionLevel: TiebaNotificationInterruptionLevel? = nil,
     dataType: String? = nil,
     deepLink: String? = nil,
     trigger: UNNotificationTrigger? = nil
@@ -214,8 +232,8 @@ public final class TiebaNotificationCenter: NSObject, UNUserNotificationCenterDe
     if let badge {
       content.badge = NSNumber(value: badge)
     }
-    if let interruptionLevel {
-      content.interruptionLevel = interruptionLevel
+    if #available(iOS 15.0, *), let interruptionLevel {
+      content.interruptionLevel = interruptionLevel.systemValue
     }
     var userInfo: [String: Any] = [:]
     if let dataType, !dataType.isEmpty {
@@ -248,10 +266,16 @@ public final class TiebaNotificationCenter: NSObject, UNUserNotificationCenterDe
   /// 角标统一出口（applicationIconBadgeNumber 自 iOS 17 起废弃）。系统关掉
   /// "标记"时 setBadgeCount 抛错属预期，只记日志、不改变调用方流程。
   func setBadge(_ count: Int) async {
-    do {
-      try await UNUserNotificationCenter.current().setBadgeCount(count)
-    } catch {
-      Self.log.error("setBadgeCount failed: \(error.localizedDescription, privacy: .public)")
+    if #available(iOS 16.0, *) {
+      do {
+        try await UNUserNotificationCenter.current().setBadgeCount(count)
+      } catch {
+        Self.log.error("setBadgeCount failed: \(error.localizedDescription, privacy: .public)")
+      }
+    } else {
+      await MainActor.run {
+        UIApplication.shared.applicationIconBadgeNumber = count
+      }
     }
   }
 }

@@ -404,10 +404,30 @@ public final class TiebaNavigator: NSObject, @unchecked Sendable {
         presentable = host
       }
       presentable.modalPresentationStyle = .pageSheet
-      if let sheet = presentable.sheetPresentationController {
-        sheet.detents = detents.map { d in
-          // 0.3 / 0.55 / 0.9 这类比例值 → 自定义 detent；1.0 用 .large。
-          d >= 0.999 ? .large() : .custom(identifier: .init("tieba-\(d)")) { ctx in d * ctx.maximumDetentValue }
+      if #available(iOS 15.0, *), let sheet = presentable.sheetPresentationController {
+        if #available(iOS 16.0, *) {
+          sheet.detents = detents.map { d in
+            // 0.3 / 0.55 / 0.9 这类比例值 → 自定义 detent；1.0 用 .large。
+            d >= 0.999 ? .large() : .custom(identifier: .init("tieba-\(d)")) { ctx in d * ctx.maximumDetentValue }
+          }
+        } else {
+          var legacyDetents: [UISheetPresentationController.Detent] = []
+          var hasMedium = false
+          var hasLarge = false
+          for d in detents {
+            if d >= 0.75 {
+              if !hasLarge {
+                legacyDetents.append(.large())
+                hasLarge = true
+              }
+            } else {
+              if !hasMedium {
+                legacyDetents.append(.medium())
+                hasMedium = true
+              }
+            }
+          }
+          sheet.detents = legacyDetents.isEmpty ? [.large()] : legacyDetents
         }
         sheet.prefersGrabberVisible = grabber
         sheet.preferredCornerRadius = cornerRadius

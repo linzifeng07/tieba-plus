@@ -22,13 +22,18 @@ final class TiebaFeedRowMenuButton: UIButton {
 
   override init(frame: CGRect) {
     super.init(frame: frame)
-    var config = UIButton.Configuration.plain()
-    config.image = UIImage(
+    let icon = UIImage(
       systemName: "ellipsis",
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
     )
-    config.contentInsets = .zero
-    configuration = config
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.image = icon
+      config.contentInsets = .zero
+      configuration = config
+    } else {
+      tiebaApplyLegacyStyle(image: icon, insets: .zero)
+    }
     isAccessibilityElement = true
     accessibilityLabel = "更多操作"
   }
@@ -38,9 +43,13 @@ final class TiebaFeedRowMenuButton: UIButton {
   }
 
   func configure(tint: UIColor) {
-    var config = configuration ?? .plain()
-    config.baseForegroundColor = tint
-    configuration = config
+    if #available(iOS 15.0, *) {
+      var config = configuration ?? .plain()
+      config.baseForegroundColor = tint
+      configuration = config
+    } else {
+      tintColor = tint
+    }
   }
 
   /// hitSlop 等价：bounds 外的触摸也归本控件（cell 的整卡点击靠

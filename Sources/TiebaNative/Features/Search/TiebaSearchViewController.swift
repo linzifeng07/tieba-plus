@@ -206,12 +206,23 @@ final class TiebaSearchViewController: UIViewController, TiebaNativeScreen {
   }
 
   private func setupSortButton() {
-    var config = UIButton.Configuration.plain()
-    config.image = UIImage(systemName: "chevron.down")
-    config.imagePlacement = .trailing
-    config.imagePadding = 4
-    config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
-    sortButton.configuration = config
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.image = UIImage(systemName: "chevron.down")
+      config.imagePlacement = .trailing
+      config.imagePadding = 4
+      config.contentInsets = NSDirectionalEdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4)
+      sortButton.configuration = config
+    } else {
+      sortButton.tiebaApplyLegacyStyle(
+        image: UIImage(systemName: "chevron.down"),
+        font: .preferredFont(forTextStyle: .subheadline),
+        foregroundColor: TiebaChromeTheme.current.tint,
+        insets: UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4),
+        imagePadding: 4,
+        imageTrailing: true
+      )
+    }
     sortButton.showsMenuAsPrimaryAction = true
     rebuildSortMenu()
   }
@@ -230,9 +241,22 @@ final class TiebaSearchViewController: UIViewController, TiebaNativeScreen {
       }
     }
     sortButton.menu = UIMenu(children: actions)
-    var config = sortButton.configuration
-    config?.title = options.first { $0.value == order }?.title ?? "按时间"
-    sortButton.configuration = config
+    let title = options.first { $0.value == order }?.title ?? "按时间"
+    if #available(iOS 15.0, *) {
+      var config = sortButton.configuration
+      config?.title = title
+      sortButton.configuration = config
+    } else {
+      sortButton.tiebaApplyLegacyStyle(
+        title: title,
+        image: UIImage(systemName: "chevron.down"),
+        font: .preferredFont(forTextStyle: .subheadline),
+        foregroundColor: TiebaChromeTheme.current.tint,
+        insets: UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4),
+        imagePadding: 4,
+        imageTrailing: true
+      )
+    }
   }
 
   private var historyViewExpanded = false

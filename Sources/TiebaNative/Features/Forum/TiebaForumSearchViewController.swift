@@ -130,13 +130,27 @@ final class TiebaForumSearchViewController: UIViewController, TiebaNativeScreen 
 
   private func setupToolButtons() {
     for button in [sortButton, filterButton] {
-      var config = UIButton.Configuration.tinted()
-      config.image = UIImage(systemName: "chevron.down")
-      config.imagePlacement = .trailing
-      config.imagePadding = 4
-      config.cornerStyle = .capsule
-      config.buttonSize = .small
-      button.configuration = config
+      if #available(iOS 15.0, *) {
+        var config = UIButton.Configuration.tinted()
+        config.image = UIImage(systemName: "chevron.down")
+        config.imagePlacement = .trailing
+        config.imagePadding = 4
+        config.cornerStyle = .capsule
+        config.buttonSize = .small
+        button.configuration = config
+      } else {
+        let tint = TiebaChromeTheme.current.tint
+        button.tiebaApplyLegacyStyle(
+          image: UIImage(systemName: "chevron.down"),
+          font: .preferredFont(forTextStyle: .subheadline),
+          foregroundColor: tint,
+          backgroundColor: tint.withAlphaComponent(0.14),
+          cornerRadius: 14,
+          insets: UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10),
+          imagePadding: 4,
+          imageTrailing: true
+        )
+      }
       button.showsMenuAsPrimaryAction = true
     }
     rebuildMenus()
@@ -161,16 +175,45 @@ final class TiebaForumSearchViewController: UIViewController, TiebaNativeScreen 
         if hasSearched { runSearch(reset: true) }
       }
     })
-    var sortConfig = sortButton.configuration
-    sortConfig?.title = sorts.first { $0.value == sortType }?.title ?? "排序"
-    sortConfig?.image = UIImage(systemName: "arrow.up.arrow.down")
-    sortButton.configuration = sortConfig
-    var filterConfig = filterButton.configuration
-    filterConfig?.title = filters.first { $0.value == filterType }?.title ?? "筛选"
-    // 先取值再写回：同一 Optional 存储的读写重叠会触发独占访问错误（Swift 5/6 都报）。
-    let filterTitle = filterConfig?.title
-    filterConfig?.image = filterTitle == nil ? nil : UIImage(systemName: "line.3.horizontal.decrease.circle")
-    filterButton.configuration = filterConfig
+    if #available(iOS 15.0, *) {
+      var sortConfig = sortButton.configuration
+      sortConfig?.title = sorts.first { $0.value == sortType }?.title ?? "排序"
+      sortConfig?.image = UIImage(systemName: "arrow.up.arrow.down")
+      sortButton.configuration = sortConfig
+      var filterConfig = filterButton.configuration
+      filterConfig?.title = filters.first { $0.value == filterType }?.title ?? "筛选"
+      // 先取值再写回：同一 Optional 存储的读写重叠会触发独占访问错误（Swift 5/6 都报）。
+      let filterTitle = filterConfig?.title
+      filterConfig?.image = filterTitle == nil ? nil : UIImage(systemName: "line.3.horizontal.decrease.circle")
+      filterButton.configuration = filterConfig
+    } else {
+      let tint = TiebaChromeTheme.current.tint
+      let sortTitle = sorts.first { $0.value == sortType }?.title ?? "排序"
+      let filterTitle = filters.first { $0.value == filterType }?.title ?? "筛选"
+      let symbolConfig = UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+      sortButton.tiebaApplyLegacyStyle(
+        title: sortTitle,
+        image: UIImage(systemName: "arrow.up.arrow.down", withConfiguration: symbolConfig),
+        font: .preferredFont(forTextStyle: .subheadline),
+        foregroundColor: tint,
+        backgroundColor: tint.withAlphaComponent(0.14),
+        cornerRadius: 14,
+        insets: UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10),
+        imagePadding: 4,
+        imageTrailing: true
+      )
+      filterButton.tiebaApplyLegacyStyle(
+        title: filterTitle,
+        image: UIImage(systemName: "line.3.horizontal.decrease.circle", withConfiguration: symbolConfig),
+        font: .preferredFont(forTextStyle: .subheadline),
+        foregroundColor: tint,
+        backgroundColor: tint.withAlphaComponent(0.14),
+        cornerRadius: 14,
+        insets: UIEdgeInsets(top: 5, left: 10, bottom: 5, right: 10),
+        imagePadding: 4,
+        imageTrailing: true
+      )
+    }
   }
 
   // MARK: - 历史

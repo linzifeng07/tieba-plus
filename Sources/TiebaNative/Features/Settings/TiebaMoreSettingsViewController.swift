@@ -11,10 +11,11 @@ final class TiebaMoreSettingsViewController: TiebaFormPageController {
     ("0", "关闭"), ("1", "每 1 天"), ("3", "每 3 天"), ("7", "每 7 天"),
     ("15", "每 15 天"), ("30", "每 30 天"),
   ]
-  /// 缓存上限选项：文案里的数字用系统 Int.formatted()（locale 感知，1000 → 1,000），
-  /// 不再手写字符串。四档里只有 1000 这一档的文案会因此变化。
+  /// 缓存上限选项：文案里的数字用 locale 感知千分位格式（1000 → 1,000），
+  /// 兼容 iOS 14（无 Int.formatted()）。四档里只有 1000 这一档的文案会因此变化。
   private static let maxSizeOptions: [(value: String, label: String)] = [100, 200, 400, 1000].map {
-    (value: String($0), label: "\($0.formatted()) MB")
+    let formatted = NumberFormatter.localizedString(from: NSNumber(value: $0), number: .decimal)
+    return (value: String($0), label: "\(formatted) MB")
   }
   /// JS clearAllKvSync 点名保留的旧搬运标记；本仓的一次性标记统一由
   /// TiebaKvStore.internalMarkerKeys 提供（clear 内部已强制保留）。

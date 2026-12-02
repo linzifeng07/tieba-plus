@@ -7,7 +7,7 @@
 import UIKit
 
 final class TiebaForumViewController: UIViewController, TiebaNativeScreen {
-  private var contentSizeRegistration: UITraitChangeRegistration?
+  private var contentSizeRegistration: AnyObject?
   var screenTitle: String? { nil }
   var screenRightBarItems: [UIBarButtonItem]? { barItems() }
   /// 宽屏左右分栏（TiebaForumSplitViewController）回调：返回 true 表示已在右侧分栏打开，不再整页压栈。
@@ -85,19 +85,12 @@ final class TiebaForumViewController: UIViewController, TiebaNativeScreen {
     super.viewDidLoad()
     view.backgroundColor = TiebaListAppearance.pageBackground
     applyPalette()
-    contentSizeRegistration = registerForTraitChanges([
-      UITraitPreferredContentSizeCategory.self,
-    ]) { (controller: TiebaForumViewController, _: UITraitCollection) in
-      controller.applyPalette()
-      // headerSpec 里含字号/行高测量，必须随 trait 重建；否则字号放大后
-      // 列表头仍用旧高度，会压到导航栏/关注按钮上。
-      controller.list.headerSpec = controller.headerSpec()
-      controller.list.refreshHeaderForContentSizeChange()
-      controller.stateHeader?.invalidateIntrinsicContentSize()
-      controller.stateHeader?.setNeedsLayout()
-      controller.view.setNeedsLayout()
-      TiebaTypography.invalidateForSystemContentSizeCategoryChange()
-      controller.publish(fresh: true)
+    if #available(iOS 17.0, *) {
+      contentSizeRegistration = registerForTraitChanges([
+        UITraitPreferredContentSizeCategory.self,
+      ]) { (controller: TiebaForumViewController, _: UITraitCollection) in
+        controller.handleContentSizeCategoryChange()
+      }
     }
     fabFunction = TiebaPreferenceSnapshot.string("forumFabFunction") ?? "refresh"
     list.backgroundColor = .clear
@@ -161,6 +154,28 @@ final class TiebaForumViewController: UIViewController, TiebaNativeScreen {
     // 偏好可能在本屏离开期间被改（设置页）：每次出现现读。
     applyPreferences()
     applyInsets()
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    guard let previousTraitCollection,
+      previousTraitCollection.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+    else { return }
+    handleContentSizeCategoryChange()
+  }
+
+  private func handleContentSizeCategoryChange() {
+    applyPalette()
+    // headerSpec 里含字号/行高测量，必须随 trait 重建；否则字号放大后
+    // 列表头仍用旧高度，会压到导航栏/关注按钮上。
+    list.headerSpec = headerSpec()
+    list.refreshHeaderForContentSizeChange()
+    stateHeader?.invalidateIntrinsicContentSize()
+    stateHeader?.setNeedsLayout()
+    view.setNeedsLayout()
+    TiebaTypography.invalidateForSystemContentSizeCategoryChange()
+    publish(fresh: true)
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -1205,21 +1220,31 @@ final class TiebaForumViewController: UIViewController, TiebaNativeScreen {
   }
 
   private func applyFabConfiguration() {
-    // 原 GlassView（clear 玻璃）的 UIKit 对位：系统玻璃圆钮（iOS 26）；17 退回经典 gray。
-    var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
-    config.cornerStyle = .capsule
     let symbolName: String
     switch fabFunction {
     case "back_to_top": symbolName = "arrow.up"
     case "post": symbolName = "square.and.pencil"
     default: symbolName = "arrow.clockwise"
     }
-    config.image = UIImage(
+    let icon = UIImage(
       systemName: symbolName,
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)
     )
-    config.baseForegroundColor = TiebaSimpleRowPalette.default.base.text
-    fab.configuration = config
+    if #available(iOS 15.0, *) {
+      // 原 GlassView（clear 玻璃）的 UIKit 对位：系统玻璃圆钮（iOS 26）；15–25 退回经典 gray。
+      var config: UIButton.Configuration = if #available(iOS 26.0, *) { .glass() } else { .gray() }
+      config.cornerStyle = .capsule
+      config.image = icon
+      config.baseForegroundColor = TiebaSimpleRowPalette.default.base.text
+      fab.configuration = config
+    } else {
+      fab.tiebaApplyLegacyStyle(
+        image: icon,
+        foregroundColor: TiebaSimpleRowPalette.default.base.text,
+        backgroundColor: .secondarySystemFill,
+        cornerRadius: 26
+      )
+    }
     switch fabFunction {
     case "back_to_top":
       fab.accessibilityLabel = "回到顶部"
@@ -1409,11 +1434,11 @@ final class TiebaForumClassifySheetViewController: UIViewController {
     self.onSelect = onSelect
     super.init(nibName: nil, bundle: nil)
     modalPresentationStyle = .pageSheet
-    if let sheet = sheetPresentationController {
-      sheet.detents = [.medium()]
-      sheet.prefersGrabberVisible = true
-      sheet.preferredCornerRadius = 28
-    }
+    tiebaConfigureSheet(
+      detents: [.medium],
+      prefersGrabberVisible: true,
+      preferredCornerRadius: 28
+    )
   }
 
   @available(*, unavailable)

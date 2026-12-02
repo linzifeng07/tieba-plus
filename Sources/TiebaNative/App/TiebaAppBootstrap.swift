@@ -23,8 +23,8 @@ public final class TiebaAppBootstrap {
 
   private weak var window: UIWindow?
   private var started = false
-  /// 系统外观变化 → 跟随模式下重刷主题（iOS 17 registerForTraitChanges）。
-  private var traitRegistration: UITraitChangeRegistration?
+  /// 系统外观变化 → 跟随模式下重刷主题（iOS 17+ registerForTraitChanges，iOS 14–16 走观察视图）。
+  private var traitRegistration: AnyObject?
   /// 自动检测更新：同会话只跑一次（原 JS 的 lastCheckedAt 内存节流同义）。
   private var autoUpdateChecked = false
 
@@ -131,7 +131,7 @@ public final class TiebaAppBootstrap {
     // 回前台先付掉，别让它落在用户点分享那一刻。延迟 1s = 让前台转场先跑完
     // （预热是纯主线程构建，不跟转场抢帧）；预热一次即常驻本进程。
     Task { @MainActor in
-      try? await Task.sleep(for: .seconds(1))
+      try? await tiebaSleep(seconds: 1)
       TiebaShareSheet.prewarm()
     }
     TiebaForegroundNotifier.shared.handleDidBecomeActive()
@@ -217,10 +217,19 @@ public final class TiebaAppBootstrap {
     // 导航壳（tint/navTint/底色/状态栏字色 + 逐宿主子页 trait）+ TiebaSystemUI
     // 根视图底色 + 窗口级深浅重申；其余页面/栏没有自己的 override，随窗口 trait
     // 原生一起变（含 presented）。手动模式下窗口有 override，系统切档不触发这里。
-    traitRegistration = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
-      (_: UIWindow, _) in
-      guard TiebaPreferences.bool("followSystemDarkMode", default: true) else { return }
-      TiebaAppBootstrap.shared.applyTheme()
+    if #available(iOS 17.0, *) {
+      traitRegistration = window.registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
+        (_: UIWindow, _) in
+        guard TiebaPreferences.bool("followSystemDarkMode", default: true) else { return }
+        TiebaAppBootstrap.shared.applyTheme()
+      }
+    } else {
+      let observer = TiebaLegacyWindowTraitObserverView {
+        guard TiebaPreferences.bool("followSystemDarkMode", default: true) else { return }
+        TiebaAppBootstrap.shared.applyTheme()
+      }
+      window.insertSubview(observer, at: 0)
+      traitRegistration = observer
     }
   }
 
@@ -320,7 +329,7 @@ public final class TiebaAppBootstrap {
   private nonisolated static func recoverLiveActivities() async {
     try? TiebaKvStore.shared.remove(key: "tiebalite_sign_live_activity_id")
     guard TiebaLiveActivityManager.areActivitiesEnabled() else { return }
-    let state = TiebaLiveActivityKitAttributes.ContentState(
+    let state = TiebaLiveActivityContentState(
       title: "签到已中断",
       subtitle: "签到进程已停止",
       status: "中断",
@@ -360,5 +369,32 @@ public final class TiebaAppBootstrap {
     autoUpdateChecked = true
     guard TiebaPreferences.bool("autoCheckUpdate", default: true) else { return }
     Task { await TiebaUpdateService.shared.check() }
+  }
+}
+
+/// iOS 14–16 窗口级外观变化观察视图（替代 iOS 17 `UIWindow.registerForTraitChanges`）。
+private final class TiebaLegacyWindowTraitObserverView: UIView {
+  private let onStyleChange: @MainActor () -> Void
+
+  init(onStyleChange: @escaping @MainActor () -> Void) {
+    self.onStyleChange = onStyleChange
+    super.init(frame: .zero)
+    alpha = 0
+    backgroundColor = .clear
+    isUserInteractionEnabled = false
+    isAccessibilityElement = false
+    accessibilityElementsHidden = true
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    guard #unavailable(iOS 17.0) else { return }
+    guard let previousTraitCollection,
+      previousTraitCollection.userInterfaceStyle != traitCollection.userInterfaceStyle
+    else { return }
+    onStyleChange()
   }
 }

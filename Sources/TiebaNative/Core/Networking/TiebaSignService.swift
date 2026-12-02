@@ -311,7 +311,7 @@ final class TiebaSignService {
     let state = activityState(
       done: done, total: total, name: name, success: success, fail: fail, exp: exp, signing: true
     )
-    Task { await TiebaLiveActivityManager.shared.update(activityId: id, state: TiebaLiveActivityKitAttributes.ContentState(raw: state)) }
+    Task { await TiebaLiveActivityManager.shared.update(activityId: id, state: TiebaLiveActivityContentState(raw: state)) }
   }
 
   /// 收尾：先把灵动岛改成完成态并**弹一条通知**（用户要的"签到完成提醒"），
@@ -357,7 +357,7 @@ final class TiebaSignService {
     Task {
       await TiebaLiveActivityManager.shared.end(
         activityId: activityId,
-        state: TiebaLiveActivityKitAttributes.ContentState(raw: state),
+        state: TiebaLiveActivityContentState(raw: state),
         dismissalPolicy: .default,
         alert: inForeground ? nil : alert
       )

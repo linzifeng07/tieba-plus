@@ -45,7 +45,32 @@ final class TiebaExploreSegmentedControl: UIControl, UIGestureRecognizerDelegate
   private var panPreviewIndex = 0
   private var isChromeCompact = false
   private var visualFrame: CGRect = .zero
-  private var traitRegistration: UITraitChangeRegistration?
+  private var traitRegistration: AnyObject?
+
+  private final class LegacySegmentButton: UIButton {
+    override var isHighlighted: Bool {
+      didSet {
+        guard oldValue != isHighlighted else { return }
+        let highlighted = isHighlighted
+        let apply = {
+          self.alpha = highlighted ? 0.74 : 1
+          self.transform = highlighted
+            ? CGAffineTransform(scaleX: 0.96, y: 0.96)
+            : .identity
+        }
+        guard UIAccessibility.isReduceMotionEnabled == false else {
+          apply()
+          return
+        }
+        TiebaAnimation.animate(
+          curve: .easeOut,
+          duration: TiebaAnimationDuration.microFeedback,
+          options: [.beginFromCurrentState, .allowUserInteraction],
+          animations: apply
+        )
+      }
+    }
+  }
 
   init(titles: [String]) {
     if titles.isEmpty { fatalError("分段控件至少需要一个 segment") }
@@ -62,15 +87,32 @@ final class TiebaExploreSegmentedControl: UIControl, UIGestureRecognizerDelegate
     setupButtons()
     setupPanGesture()
     updateButtonStates()
-    traitRegistration = registerForTraitChanges([
-      UITraitPreferredContentSizeCategory.self,
-      UITraitAccessibilityContrast.self,
-    ]) { (control: TiebaExploreSegmentedControl, _: UITraitCollection) in
-      control.updateButtonFonts()
-      control.updateButtonStates()
-      control.invalidateIntrinsicContentSize()
-      control.setNeedsLayout()
+    if #available(iOS 17.0, *) {
+      traitRegistration = registerForTraitChanges([
+        UITraitPreferredContentSizeCategory.self,
+        UITraitAccessibilityContrast.self,
+      ]) { (control: TiebaExploreSegmentedControl, _: UITraitCollection) in
+        control.handleRelevantTraitsDidChange()
+      }
     }
+  }
+
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if #available(iOS 17.0, *) { return }
+    if previousTraitCollection == nil
+      || previousTraitCollection?.preferredContentSizeCategory != traitCollection.preferredContentSizeCategory
+      || previousTraitCollection?.accessibilityContrast != traitCollection.accessibilityContrast
+    {
+      handleRelevantTraitsDidChange()
+    }
+  }
+
+  private func handleRelevantTraitsDidChange() {
+    updateButtonFonts()
+    updateButtonStates()
+    invalidateIntrinsicContentSize()
+    setNeedsLayout()
   }
 
   @available(*, unavailable)
@@ -240,54 +282,73 @@ final class TiebaExploreSegmentedControl: UIControl, UIGestureRecognizerDelegate
   }
 
   private static func makeButton(title: String, index: Int) -> UIButton {
-    var config = UIButton.Configuration.plain()
-    config.title = title
-    config.image = nil
-    config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
-    config.baseForegroundColor = unselectedTextColor
-    config.titleLineBreakMode = .byTruncatingTail
-    config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-      var outgoing = incoming
-      outgoing.font = Self.segmentFont(weight: .medium)
-      return outgoing
+    let button: UIButton
+    if #available(iOS 15.0, *) {
+      var config = UIButton.Configuration.plain()
+      config.title = title
+      config.image = nil
+      config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 10, bottom: 0, trailing: 10)
+      config.baseForegroundColor = unselectedTextColor
+      config.titleLineBreakMode = .byTruncatingTail
+      config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+        var outgoing = incoming
+        outgoing.font = Self.segmentFont(weight: .medium)
+        return outgoing
+      }
+      let systemButton = UIButton(type: .system)
+      systemButton.configuration = config
+      systemButton.configurationUpdateHandler = { button in
+        let apply = {
+          button.alpha = button.isHighlighted ? 0.74 : 1
+          button.transform = button.isHighlighted
+            ? CGAffineTransform(scaleX: 0.96, y: 0.96)
+            : .identity
+        }
+        guard UIAccessibility.isReduceMotionEnabled == false else {
+          apply()
+          return
+        }
+        TiebaAnimation.animate(
+          curve: .easeOut,
+          duration: TiebaAnimationDuration.microFeedback,
+          options: [.beginFromCurrentState, .allowUserInteraction],
+          animations: apply
+        )
+      }
+      button = systemButton
+    } else {
+      let legacyButton = LegacySegmentButton(frame: .zero)
+      legacyButton.tiebaApplyLegacyStyle(
+        title: title,
+        font: Self.segmentFont(weight: .medium),
+        foregroundColor: unselectedTextColor,
+        insets: UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10),
+        lineBreakMode: .byTruncatingTail
+      )
+      legacyButton.setTitleColor(unselectedTextColor, for: .highlighted)
+      button = legacyButton
     }
-    let button = UIButton(type: .system)
-    button.configuration = config
     button.tag = index
     button.accessibilityLabel = title
     button.accessibilityHint = "切换动态内容分类"
     button.accessibilityTraits = .button
-    button.configurationUpdateHandler = { button in
-      let apply = {
-        button.alpha = button.isHighlighted ? 0.74 : 1
-        button.transform = button.isHighlighted
-          ? CGAffineTransform(scaleX: 0.96, y: 0.96)
-          : .identity
-      }
-      guard UIAccessibility.isReduceMotionEnabled == false else {
-        apply()
-        return
-      }
-      TiebaAnimation.animate(
-        curve: .easeOut,
-        duration: TiebaAnimationDuration.microFeedback,
-        options: [.beginFromCurrentState, .allowUserInteraction],
-        animations: apply
-      )
-    }
     return button
   }
 
   private func updateButtonFonts() {
     for (index, button) in buttons.enumerated() {
       let weight: UIFont.Weight = index == selectedSegmentIndex ? .semibold : .medium
-      var config = button.configuration
-      config?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-        var outgoing = incoming
-        outgoing.font = Self.segmentFont(weight: weight)
-        return outgoing
+      if #available(iOS 15.0, *) {
+        var config = button.configuration
+        config?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+          var outgoing = incoming
+          outgoing.font = Self.segmentFont(weight: weight)
+          return outgoing
+        }
+        button.configuration = config
+      } else {
+        button.titleLabel?.font = Self.segmentFont(weight: weight)
       }
-      button.configuration = config
     }
   }
 
@@ -311,14 +372,23 @@ final class TiebaExploreSegmentedControl: UIControl, UIGestureRecognizerDelegate
     let effectiveIndex = visualIndex ?? selectedSegmentIndex
     for (index, button) in buttons.enumerated() {
       let isSelected = index == effectiveIndex
-      var config = button.configuration
-      config?.baseForegroundColor = isSelected ? .label : Self.unselectedTextColor
-      config?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
-        var outgoing = incoming
-        outgoing.font = Self.segmentFont(weight: isSelected ? .semibold : .medium)
-        return outgoing
+      let color: UIColor = isSelected ? .label : Self.unselectedTextColor
+      let weight: UIFont.Weight = isSelected ? .semibold : .medium
+      if #available(iOS 15.0, *) {
+        var config = button.configuration
+        config?.baseForegroundColor = color
+        config?.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+          var outgoing = incoming
+          outgoing.font = Self.segmentFont(weight: weight)
+          return outgoing
+        }
+        button.configuration = config
+      } else {
+        button.setTitleColor(color, for: .normal)
+        button.setTitleColor(color, for: .highlighted)
+        button.tintColor = color
+        button.titleLabel?.font = Self.segmentFont(weight: weight)
       }
-      button.configuration = config
       var traits = button.accessibilityTraits
       if isSelected {
         traits.insert(.selected)

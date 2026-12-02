@@ -398,7 +398,7 @@ public final class TiebaKindListContentView: UIView {
         refreshGeometry()
       }
     } else {
-      dataSource.applySnapshotUsingReloadData(snapshot)
+      dataSource.tiebaApplyReloadData(snapshot)
       // 换页键 = 整页更换：apply 完只需失效，不再整只换布局对象。
       refreshGeometry()
     }
@@ -1390,7 +1390,11 @@ public final class TiebaKindListContentView: UIView {
     var snapshot = dataSource.snapshot()
     let items = snapshot.itemIdentifiers
     guard !items.isEmpty else { return }
-    snapshot.reconfigureItems(items)
+    if #available(iOS 15.0, *) {
+      snapshot.reconfigureItems(items)
+    } else {
+      snapshot.reloadItems(items)
+    }
     dataSource.apply(snapshot, animatingDifferences: false)
   }
 

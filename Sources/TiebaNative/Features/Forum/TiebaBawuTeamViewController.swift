@@ -7,7 +7,7 @@ final class TiebaBawuTeamViewController: UIViewController {
   private let forumId: String
 
   private let list = TiebaKindListContentView()
-  private let stateView = UIContentUnavailableView(configuration: .loading())
+  private let stateView = TiebaUnavailableView()
 
   private var team: TiebaBawuTeam?
   private var rowItems: [TiebaBawuTeam.Member?] = []
@@ -281,8 +281,7 @@ final class TiebaBawuTeamViewController: UIViewController {
         self?.list.isHidden = false
       }
     case .loading:
-      stateView.configuration = UIContentUnavailableConfiguration.loading()
-      stateView.isHidden = false
+      stateView.showLoading()
       list.isHidden = true
     case .empty:
       stateView.showEmpty(

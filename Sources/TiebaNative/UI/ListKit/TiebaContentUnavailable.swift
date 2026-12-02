@@ -8,8 +8,9 @@
 
 import UIKit
 
-// MARK: - 系统空/错状态（UIContentUnavailableConfiguration）
+// MARK: - 系统空/错状态（iOS 17+ 走 UIContentUnavailableView，iOS 14–16 走原生 UIStackView 降级）
 
+@available(iOS 17.0, *)
 @MainActor
 enum TiebaContentUnavailable {
   /// 错误态唯一入口：三角 + "加载失败" + 说明 + 重试。
@@ -61,10 +62,120 @@ enum TiebaContentUnavailable {
   }
 }
 
-extension UIContentUnavailableView {
+/// 跨 iOS 14–27 的空态 / 错误态 / 加载态视图容器：
+/// - iOS 17+ 内部直接挂载系统 `UIContentUnavailableView`；
+/// - iOS 14–16 用纯 UIKit StackView + SF Symbol + 标签 + 胶囊按钮还原同形排版。
+final class TiebaUnavailableView: UIView {
+  private var nativeView: UIView?
+  private let legacyStack = UIStackView()
+  private let legacySpinner = UIActivityIndicatorView(style: .large)
+  private let legacyImageView = UIImageView()
+  private let legacyTitleLabel = UILabel()
+  private let legacySecondaryLabel = UILabel()
+  private let legacyButton = UIButton(type: .system)
+  private var legacyImageSizeConstraints: [NSLayoutConstraint] = []
+  private var legacyAction: (() -> Void)?
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    backgroundColor = .clear
+    if #available(iOS 17.0, *) {
+      let view = UIContentUnavailableView(configuration: .empty())
+      view.translatesAutoresizingMaskIntoConstraints = false
+      addSubview(view)
+      NSLayoutConstraint.activate([
+        view.leadingAnchor.constraint(equalTo: leadingAnchor),
+        view.trailingAnchor.constraint(equalTo: trailingAnchor),
+        view.topAnchor.constraint(equalTo: topAnchor),
+        view.bottomAnchor.constraint(equalTo: bottomAnchor),
+      ])
+      nativeView = view
+    } else {
+      setUpLegacy()
+    }
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+  private func setUpLegacy() {
+    legacyStack.axis = .vertical
+    legacyStack.alignment = .center
+    legacyStack.spacing = 10
+    legacyStack.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(legacyStack)
+
+    legacySpinner.hidesWhenStopped = true
+    legacyImageView.contentMode = .scaleAspectFit
+    legacyImageView.tintColor = .secondaryLabel
+    legacyTitleLabel.font = .preferredFont(forTextStyle: .title3)
+    legacyTitleLabel.textColor = .label
+    legacyTitleLabel.textAlignment = .center
+    legacyTitleLabel.numberOfLines = 0
+    legacySecondaryLabel.font = .preferredFont(forTextStyle: .subheadline)
+    legacySecondaryLabel.textColor = .secondaryLabel
+    legacySecondaryLabel.textAlignment = .center
+    legacySecondaryLabel.numberOfLines = 0
+    legacyButton.addAction(UIAction { [weak self] _ in
+      TiebaSceneHaptics.fire("press")
+      self?.legacyAction?()
+    }, for: .touchUpInside)
+
+    for sub in [legacySpinner, legacyImageView, legacyTitleLabel, legacySecondaryLabel, legacyButton] as [UIView] {
+      sub.isHidden = true
+      legacyStack.addArrangedSubview(sub)
+    }
+    legacyStack.setCustomSpacing(16, after: legacySecondaryLabel)
+    NSLayoutConstraint.activate([
+      legacyStack.centerXAnchor.constraint(equalTo: centerXAnchor),
+      legacyStack.centerYAnchor.constraint(equalTo: centerYAnchor),
+      legacyStack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 24),
+      legacyStack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -24),
+      legacyStack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 16),
+      legacyStack.bottomAnchor.constraint(lessThanOrEqualTo: bottomAnchor, constant: -16),
+    ])
+  }
+
+  /// 挂加载态（转圈）。
+  func showLoading(text: String? = nil) {
+    if #available(iOS 17.0, *), let view = nativeView as? UIContentUnavailableView {
+      var config = UIContentUnavailableConfiguration.loading()
+      if let text { config.text = text }
+      view.configuration = config
+      isHidden = false
+      return
+    }
+    legacyImageView.isHidden = true
+    legacySecondaryLabel.isHidden = true
+    legacyButton.isHidden = true
+    legacyAction = nil
+    legacySpinner.isHidden = false
+    legacySpinner.startAnimating()
+    if let text, !text.isEmpty {
+      legacyTitleLabel.font = .preferredFont(forTextStyle: .subheadline)
+      legacyTitleLabel.textColor = .secondaryLabel
+      legacyTitleLabel.text = text
+      legacyTitleLabel.isHidden = false
+    } else {
+      legacyTitleLabel.isHidden = true
+    }
+    isHidden = false
+  }
+
   /// 挂错误态（三角 + 重试）并显示自身。
   func showError(_ message: String, onRetry: @escaping () -> Void) {
-    configuration = TiebaContentUnavailable.error(message, onRetry: onRetry)
+    if #available(iOS 17.0, *), let view = nativeView as? UIContentUnavailableView {
+      view.configuration = TiebaContentUnavailable.error(message, onRetry: onRetry)
+      isHidden = false
+      return
+    }
+    applyEmpty(
+      image: "exclamationmark.triangle",
+      text: "加载失败",
+      secondaryText: message,
+      buttonTitle: "重试",
+      onButton: onRetry
+    )
     isHidden = false
   }
 
@@ -77,7 +188,19 @@ extension UIContentUnavailableView {
     buttonImage: String? = nil,
     onButton: (() -> Void)? = nil
   ) {
-    configuration = TiebaContentUnavailable.empty(
+    if #available(iOS 17.0, *), let view = nativeView as? UIContentUnavailableView {
+      view.configuration = TiebaContentUnavailable.empty(
+        image: image,
+        text: text,
+        secondaryText: secondaryText,
+        buttonTitle: buttonTitle,
+        buttonImage: buttonImage,
+        onButton: onButton
+      )
+      isHidden = false
+      return
+    }
+    applyEmpty(
       image: image,
       text: text,
       secondaryText: secondaryText,
@@ -86,6 +209,124 @@ extension UIContentUnavailableView {
       onButton: onButton
     )
     isHidden = false
+  }
+
+  /// 通用内容装配（供 TiebaStateContentView / TiebaSubpostsViewController 等自定义样式场景使用）。
+  func applyEmpty(
+    image: String?,
+    text: String?,
+    secondaryText: String? = nil,
+    imageColor: UIColor? = nil,
+    imageSize: CGFloat? = nil,
+    textFont: UIFont? = nil,
+    textColor: UIColor? = nil,
+    secondaryFont: UIFont? = nil,
+    secondaryColor: UIColor? = nil,
+    buttonTitle: String? = nil,
+    buttonImage: String? = nil,
+    onButton: (() -> Void)? = nil
+  ) {
+    if #available(iOS 17.0, *), let view = nativeView as? UIContentUnavailableView {
+      var config = UIContentUnavailableConfiguration.empty()
+      if let image, !image.isEmpty {
+        config.image = UIImage(
+          systemName: image,
+          withConfiguration: UIImage.SymbolConfiguration(pointSize: imageSize ?? 48, weight: .regular)
+        )
+        config.imageProperties.tintColor = imageColor
+        if let imageSize {
+          config.imageProperties.maximumSize = CGSize(width: imageSize, height: imageSize)
+        }
+      }
+      config.text = text
+      if let textFont { config.textProperties.font = textFont }
+      if let textColor { config.textProperties.color = textColor }
+      config.secondaryText = secondaryText
+      if let secondaryFont { config.secondaryTextProperties.font = secondaryFont }
+      if let secondaryColor { config.secondaryTextProperties.color = secondaryColor }
+      if let buttonTitle {
+        var button = UIButton.Configuration.borderedProminent()
+        button.title = buttonTitle
+        if let buttonImage { button.image = UIImage(systemName: buttonImage) }
+        config.button = button
+        if let onButton {
+          config.buttonProperties.primaryAction = UIAction { _ in
+            TiebaSceneHaptics.fire("press")
+            onButton()
+          }
+        }
+      }
+      view.configuration = config
+      return
+    }
+
+    legacySpinner.stopAnimating()
+    legacySpinner.isHidden = true
+    NSLayoutConstraint.deactivate(legacyImageSizeConstraints)
+    legacyImageSizeConstraints.removeAll()
+    if let image, !image.isEmpty {
+      let side = imageSize ?? 48
+      legacyImageView.image = UIImage(
+        systemName: image,
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: side, weight: .regular)
+      )
+      legacyImageView.tintColor = imageColor ?? .secondaryLabel
+      let w = legacyImageView.widthAnchor.constraint(lessThanOrEqualToConstant: side + 8)
+      let h = legacyImageView.heightAnchor.constraint(lessThanOrEqualToConstant: side + 8)
+      NSLayoutConstraint.activate([w, h])
+      legacyImageSizeConstraints = [w, h]
+      legacyImageView.isHidden = false
+    } else {
+      legacyImageView.image = nil
+      legacyImageView.isHidden = true
+    }
+
+    if let text, !text.isEmpty {
+      legacyTitleLabel.font = textFont ?? .systemFont(ofSize: 18, weight: .semibold)
+      legacyTitleLabel.textColor = textColor ?? .label
+      legacyTitleLabel.text = text
+      legacyTitleLabel.isHidden = false
+    } else {
+      legacyTitleLabel.text = nil
+      legacyTitleLabel.isHidden = true
+    }
+
+    if let secondaryText, !secondaryText.isEmpty {
+      legacySecondaryLabel.font = secondaryFont ?? .preferredFont(forTextStyle: .subheadline)
+      legacySecondaryLabel.textColor = secondaryColor ?? .secondaryLabel
+      legacySecondaryLabel.text = secondaryText
+      legacySecondaryLabel.isHidden = false
+    } else {
+      legacySecondaryLabel.text = nil
+      legacySecondaryLabel.isHidden = true
+    }
+
+    legacyAction = onButton
+    if let buttonTitle {
+      let icon = buttonImage.flatMap { UIImage(systemName: $0) }
+      if #available(iOS 15.0, *) {
+        var cfg = UIButton.Configuration.filled()
+        cfg.cornerStyle = .capsule
+        cfg.title = buttonTitle
+        cfg.image = icon
+        cfg.imagePadding = icon == nil ? 0 : 6
+        legacyButton.configuration = cfg
+      } else {
+        legacyButton.tiebaApplyLegacyStyle(
+          title: buttonTitle,
+          image: icon,
+          font: .systemFont(ofSize: 15, weight: .semibold),
+          foregroundColor: .white,
+          backgroundColor: tintColor ?? .systemBlue,
+          cornerRadius: 18,
+          insets: UIEdgeInsets(top: 9, left: 20, bottom: 9, right: 20),
+          imagePadding: icon == nil ? 0 : 6
+        )
+      }
+      legacyButton.isHidden = false
+    } else {
+      legacyButton.isHidden = true
+    }
   }
 }
 

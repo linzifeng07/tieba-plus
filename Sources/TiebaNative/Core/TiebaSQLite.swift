@@ -440,7 +440,7 @@ enum TiebaDatabaseSchema {
             return
           }
           let jittered = delayMilliseconds * Double.random(in: 0.8...1.2)
-          try await Task.sleep(for: .milliseconds(jittered))
+          try await tiebaSleep(milliseconds: Int(jittered.rounded()))
           delayMilliseconds = min(delayMilliseconds * 2, 8000)
         }
       }

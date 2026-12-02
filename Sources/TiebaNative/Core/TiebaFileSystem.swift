@@ -58,12 +58,22 @@ enum TiebaFileSystem {
     if FileManager.default.fileExists(atPath: destination.path) {
       throw TiebaFileSystemError(message: "destination already exists: \(destinationUri)")
     }
-    let (tempURL, response) = try await URLSession.shared.download(from: sourceURL)
-    guard let http = response as? HTTPURLResponse else {
-      throw TiebaFileSystemError(message: "no response")
+    let tempURL: URL
+    let statusCode: Int
+    if #available(iOS 15.0, *) {
+      let (downloadedURL, response) = try await URLSession.shared.download(from: sourceURL)
+      guard let http = response as? HTTPURLResponse else {
+        try? FileManager.default.removeItem(at: downloadedURL)
+        throw TiebaFileSystemError(message: "no response")
+      }
+      tempURL = downloadedURL
+      statusCode = http.statusCode
+    } else {
+      (tempURL, statusCode) = try await downloadLegacy(from: sourceURL)
     }
-    guard (200..<300).contains(http.statusCode) else {
-      throw TiebaFileSystemError(message: "response has status \(http.statusCode)")
+    guard (200..<300).contains(statusCode) else {
+      try? FileManager.default.removeItem(at: tempURL)
+      throw TiebaFileSystemError(message: "response has status \(statusCode)")
     }
     // URLSession 的临时文件在 async 返回后随时可能被系统回收，必须先搬走再
     // resolve。父目录兜底创建：目标在缓存根下，正常已存在；这行只为"目录被
@@ -75,8 +85,79 @@ enum TiebaFileSystem {
       )
       try FileManager.default.moveItem(at: tempURL, to: destination)
     } catch {
+      try? FileManager.default.removeItem(at: tempURL)
       throw TiebaFileSystemError(message: error.localizedDescription)
     }
     return destination.absoluteString
+  }
+
+  /// iOS 14 降级下载（无 URLSession.download(from:) async 重载）：
+  /// 在 downloadTask 完成回调返回前同步搬走临时文件（URLSession 会在回调返回后立即删除 location）。
+  private static func downloadLegacy(from sourceURL: URL) async throws -> (URL, Int) {
+    let taskBox = TiebaDownloadTaskBox()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation {
+        (continuation: CheckedContinuation<(URL, Int), Error>) in
+        let task = URLSession.shared.downloadTask(with: sourceURL) { location, response, error in
+          if let error {
+            continuation.resume(throwing: error)
+            return
+          }
+          guard let http = response as? HTTPURLResponse else {
+            continuation.resume(throwing: TiebaFileSystemError(message: "no response"))
+            return
+          }
+          guard (200..<300).contains(http.statusCode) else {
+            continuation.resume(throwing: TiebaFileSystemError(message: "response has status \(http.statusCode)"))
+            return
+          }
+          guard let location else {
+            continuation.resume(throwing: TiebaFileSystemError(message: "no downloaded file"))
+            return
+          }
+          let tempDir = FileManager.default.temporaryDirectory
+          let safeTempURL = tempDir.appendingPathComponent("tieba-dl-\(UUID().uuidString)")
+          do {
+            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+            do {
+              try FileManager.default.moveItem(at: location, to: safeTempURL)
+            } catch {
+              try FileManager.default.copyItem(at: location, to: safeTempURL)
+            }
+            continuation.resume(returning: (safeTempURL, http.statusCode))
+          } catch {
+            continuation.resume(throwing: TiebaFileSystemError(message: error.localizedDescription))
+          }
+        }
+        taskBox.install(task)
+        task.resume()
+      }
+    } onCancel: {
+      taskBox.cancel()
+    }
+  }
+}
+
+private final class TiebaDownloadTaskBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var task: URLSessionDownloadTask?
+  private var cancellationRequested = false
+
+  func install(_ task: URLSessionDownloadTask) {
+    lock.lock()
+    self.task = task
+    let shouldCancel = cancellationRequested
+    lock.unlock()
+    if shouldCancel {
+      task.cancel()
+    }
+  }
+
+  func cancel() {
+    lock.lock()
+    cancellationRequested = true
+    let task = self.task
+    lock.unlock()
+    task?.cancel()
   }
 }

@@ -114,7 +114,7 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
     self.onSubmitted = onSubmitted
     super.init(nibName: nil, bundle: nil)
     modalPresentationStyle = .pageSheet
-    if let sheet = sheetPresentationController {
+    if #available(iOS 15.0, *), let sheet = sheetPresentationController {
       sheet.detents = [.medium(), .large()]
       sheet.selectedDetentIdentifier = .medium
       sheet.prefersGrabberVisible = true
@@ -163,13 +163,24 @@ final class TiebaReplyComposerViewController: UIViewController, UITextViewDelega
     titleLabel.textAlignment = .center
     titleLabel.lineBreakMode = .byTruncatingTail
 
-    var sendConfig = UIButton.Configuration.filled()
-    sendConfig.title = "发送"
-    sendConfig.cornerStyle = .capsule
-    sendConfig.baseBackgroundColor = tint
-    sendConfig.baseForegroundColor = .white
-    sendConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
-    sendButton.configuration = sendConfig
+    if #available(iOS 15.0, *) {
+      var sendConfig = UIButton.Configuration.filled()
+      sendConfig.title = "发送"
+      sendConfig.cornerStyle = .capsule
+      sendConfig.baseBackgroundColor = tint
+      sendConfig.baseForegroundColor = .white
+      sendConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16)
+      sendButton.configuration = sendConfig
+    } else {
+      sendButton.tiebaApplyLegacyStyle(
+        title: "发送",
+        font: .systemFont(ofSize: 15, weight: .semibold),
+        foregroundColor: .white,
+        backgroundColor: tint,
+        cornerRadius: 16,
+        insets: UIEdgeInsets(top: 6, left: 16, bottom: 6, right: 16)
+      )
+    }
     sendButton.addTarget(self, action: #selector(handleSend), for: .touchUpInside)
 
     spinner.hidesWhenStopped = true
@@ -794,12 +805,12 @@ private final class TiebaCaptchaViewController: UIViewController {
     if challenge.isWebCaptcha {
       isModalInPresentation = true
     }
-    if let sheet = sheetPresentationController {
-      sheet.detents = challenge.isWebCaptcha ? [.large()] : [.medium()]
-      sheet.prefersGrabberVisible = true
-      sheet.preferredCornerRadius = 24
-      sheet.prefersScrollingExpandsWhenScrolledToEdge = false
-    }
+    tiebaConfigureSheet(
+      detents: challenge.isWebCaptcha ? [.large] : [.medium],
+      prefersGrabberVisible: true,
+      preferredCornerRadius: 24,
+      prefersScrollingExpandsWhenScrolledToEdge: false
+    )
   }
 
   @available(*, unavailable)
@@ -1008,16 +1019,32 @@ private final class TiebaCaptchaViewController: UIViewController {
     textField.autocorrectionType = .no
     textField.returnKeyType = .done
 
-    var submitConfig = UIButton.Configuration.filled()
-    submitConfig.title = "确认提交"
-    submitConfig.cornerStyle = .large
-    submitConfig.baseBackgroundColor = TiebaChromeTheme.current.tint
-    let submitButton = UIButton(configuration: submitConfig, primaryAction: UIAction { [weak self] _ in
+    let submitAction = UIAction { [weak self] _ in
       guard let self else { return }
       let code = (self.textField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
       guard !code.isEmpty else { return }
       self.completeWithCode(code)
-    })
+    }
+    let submitButton: UIButton
+    if #available(iOS 15.0, *) {
+      var submitConfig = UIButton.Configuration.filled()
+      submitConfig.title = "确认提交"
+      submitConfig.cornerStyle = .large
+      submitConfig.baseBackgroundColor = TiebaChromeTheme.current.tint
+      submitButton = UIButton(configuration: submitConfig, primaryAction: submitAction)
+    } else {
+      let button = UIButton(type: .system)
+      button.tiebaApplyLegacyStyle(
+        title: "确认提交",
+        font: .systemFont(ofSize: 16, weight: .semibold),
+        foregroundColor: .white,
+        backgroundColor: TiebaChromeTheme.current.tint,
+        cornerRadius: 12,
+        insets: UIEdgeInsets(top: 10, left: 16, bottom: 10, right: 16)
+      )
+      button.addAction(submitAction, for: .touchUpInside)
+      submitButton = button
+    }
 
     let stack = UIStackView(arrangedSubviews: [imageView, textField, submitButton])
     stack.translatesAutoresizingMaskIntoConstraints = false

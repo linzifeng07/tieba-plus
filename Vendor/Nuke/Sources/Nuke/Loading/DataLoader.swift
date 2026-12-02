@@ -97,7 +97,9 @@ public final class DataLoader: DataLoading, @unchecked Sendable {
         completion: @escaping @Sendable (Swift.Error?) -> Void
     ) -> any Cancellable {
         let task = session.dataTask(with: request)
-        task.prefersIncrementalDelivery = prefersIncrementalDelivery
+        if #available(iOS 14.5, macOS 11.3, tvOS 14.5, watchOS 7.4, *) {
+            task.prefersIncrementalDelivery = prefersIncrementalDelivery
+        }
         return impl.loadData(with: task, session: session, didReceiveData: didReceiveData, completion: completion)
     }
 

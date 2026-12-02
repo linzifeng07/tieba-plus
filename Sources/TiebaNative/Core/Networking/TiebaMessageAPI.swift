@@ -243,7 +243,7 @@ enum TiebaMessageAPI {
       index: TiebaTabIndex.notifications,
       text: combinedTotal > 99 ? "99+" : (combinedTotal > 0 ? String(combinedTotal) : "")
     )
-    Task { try? await UNUserNotificationCenter.current().setBadgeCount(combinedTotal) }
+    Task { await UNUserNotificationCenter.current().tiebaSetBadgeCount(combinedTotal) }
   }
 
   /// 通知贴吧服务端清零回复/提到/赞三类未读计数（拉取各分类首页即会触发服务端已读）。

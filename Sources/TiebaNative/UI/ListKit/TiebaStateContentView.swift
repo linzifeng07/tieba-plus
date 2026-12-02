@@ -137,7 +137,7 @@ final class TiebaStateContentView: UIView {
   private let buttonsStack = UIStackView()
   private var buttonsWidthConstraint: NSLayoutConstraint?
   private var buttonViews: [String: UIButton] = [:]
-  private let stateView = UIContentUnavailableView(configuration: .empty())
+  private let stateView = TiebaUnavailableView()
   private let skeletonView = TiebaSkeletonList()
 
   override init(frame: CGRect) {
@@ -198,29 +198,17 @@ final class TiebaStateContentView: UIView {
   }
 
   private func rebuild() {
-    // 配置对象（SDK 的 Swift 接口按值语义导入）：改完属性再交给状态视图。
-    var config = UIContentUnavailableConfiguration.empty()
-    if let imageName, !imageName.isEmpty {
-      config.image = UIImage(
-        systemName: imageName,
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: imageSize ?? 48, weight: .regular)
-      )
-      config.imageProperties.tintColor = imageColor
-      if let imageSize {
-        config.imageProperties.maximumSize = CGSize(width: imageSize, height: imageSize)
-      }
-    }
-    config.text = text
-    if let style = textStyle {
-      config.textProperties.font = Self.font(style: style, weight: textWeight ?? "regular")
-    }
-    if let textColor { config.textProperties.color = textColor }
-    config.secondaryText = secondaryText
-    if let style = secondaryStyle {
-      config.secondaryTextProperties.font = Self.font(style: style, weight: "regular")
-    }
-    if let secondaryColor { config.secondaryTextProperties.color = secondaryColor }
-    stateView.configuration = config
+    stateView.applyEmpty(
+      image: imageName,
+      text: text,
+      secondaryText: secondaryText,
+      imageColor: imageColor,
+      imageSize: imageSize,
+      textFont: textStyle.map { Self.font(style: $0, weight: textWeight ?? "regular") },
+      textColor: textColor,
+      secondaryFont: secondaryStyle.map { Self.font(style: $0, weight: "regular") },
+      secondaryColor: secondaryColor
+    )
     spinner.color = spinnerColor
     // 骨架变体存在时 loading 态改用骨架（空/错/登录态 showsSpinner=false 不触发）
     let showSkeleton = showsSpinner && skeletonVariant != nil
@@ -247,7 +235,7 @@ final class TiebaStateContentView: UIView {
 
     for item in buttons {
       let button = UIButton(type: .system)
-      button.configuration = Self.configuration(for: item)
+      Self.applyButtonStyle(item, to: button)
       button.isEnabled = !item.disabled
       button.addAction(UIAction { [weak self] _ in
         TiebaSceneHaptics.fire("press")
@@ -316,9 +304,50 @@ final class TiebaStateContentView: UIView {
     TiebaStateButton(raw: ["id": "retry", "title": title, "style": "borderedProminent", "capsule": true])
   }
 
+  /// 按钮样式：iOS 15+ 走 UIButton.Configuration（26+ 自动用玻璃）；iOS 14 退回经典圆角/胶囊按钮。
+  static func applyButtonStyle(_ item: TiebaStateButton, to button: UIButton) {
+    if #available(iOS 15.0, *) {
+      button.configuration = Self.configuration(for: item)
+      return
+    }
+    let icon = item.icon.flatMap {
+      UIImage(
+        systemName: $0,
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .regular)
+      )
+    }
+    let isPlain = item.style == "plain"
+    let isBordered = item.style == "bordered"
+    let fg: UIColor
+    let bg: UIColor
+    if isPlain {
+      fg = item.color ?? TiebaChromeTheme.current.tint
+      bg = .clear
+    } else if isBordered {
+      fg = item.color ?? .label
+      bg = .secondarySystemFill
+    } else {
+      fg = .white
+      bg = item.color ?? TiebaChromeTheme.current.tint
+    }
+    let vPad: CGFloat = item.large ? 14 : 10
+    let hPad: CGFloat = item.large ? 22 : 18
+    button.tiebaApplyLegacyStyle(
+      title: item.title,
+      image: icon,
+      font: .systemFont(ofSize: item.large ? 16 : 15, weight: .semibold),
+      foregroundColor: fg,
+      backgroundColor: bg,
+      cornerRadius: item.capsule ? (item.large ? 24 : 20) : 12,
+      insets: UIEdgeInsets(top: vPad, left: hPad, bottom: vPad, right: hPad),
+      imagePadding: icon == nil ? 0 : 6
+    )
+  }
+
   /// 按钮配置：SwiftUI buttonStyle 名 → UIButton.Configuration（玻璃配置 = 系统
-  /// glassButtonConfiguration/prominentGlassButtonConfiguration，iOS 26 起；17 退回
+  /// glassButtonConfiguration/prominentGlassButtonConfiguration，iOS 26 起；15–25 退回
   /// 经典 gray/filled，shape 与其余属性逐项不变）。
+  @available(iOS 15.0, *)
   static func configuration(for item: TiebaStateButton) -> UIButton.Configuration {
     var config: UIButton.Configuration
     switch item.style {

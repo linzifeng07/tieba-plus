@@ -251,7 +251,7 @@ final class TiebaAudioPillView: UIView {
     rateButton.setTitle(rate == 1 ? "1x" : "1.5x", for: .normal)
     rateButton.menu = UIMenu(
       title: "播放速度",
-      options: .singleSelection,
+      options: .tiebaSingleSelection,
       children: [
         UIAction(title: "1x", state: rate == 1 ? .on : .off) { [weak self] _ in self?.setRate(1) },
         UIAction(title: "1.5x", state: rate == 1.5 ? .on : .off) { [weak self] _ in self?.setRate(1.5) },

@@ -156,13 +156,20 @@ public extension TiebaContainerViewLayout {
             trait.horizontalSizeClass == .regular ? .regular : .compact
         let heightClass: TiebaContainerViewLayoutSizeClass =
             trait.verticalSizeClass == .regular ? .regular : .compact
+        // iOS 16+ 读 effectiveGeometry.interfaceOrientation（iOS 26 起 interfaceOrientation 废弃）；
+        // iOS 14–15 回落 scene.interfaceOrientation。
+        let orientation: UIInterfaceOrientation?
+        if #available(iOS 16.0, *) {
+            orientation = scene?.effectiveGeometry.interfaceOrientation
+        } else {
+            orientation = scene?.interfaceOrientation
+        }
         return TiebaContainerViewLayout(
             size: bounds.size,
             metrics: TiebaLayoutMetrics(
                 widthClass: widthClass,
                 heightClass: heightClass,
-                // iOS 26 起 UIWindowScene.interfaceOrientation 废弃，改读 effectiveGeometry。
-                orientation: scene?.effectiveGeometry.interfaceOrientation
+                orientation: orientation
             ),
             deviceMetrics: TiebaDeviceMetrics(
                 screenSize: screenSize,

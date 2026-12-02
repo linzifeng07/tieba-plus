@@ -76,6 +76,7 @@ public nonisolated enum TiebaAnimationFrameRate {
   /// 纯值入口：判据只有"屏幕最大刷新率"一个输入，不碰视图（层动画助手/单测用）。
   @discardableResult
   nonisolated public static func align(_ animation: CAAnimation, maximumFramesPerSecond maxFps: Int) -> Bool {
+    guard #available(iOS 15.0, *) else { return false }
     guard maxFps > promotionThreshold else { return false }
     guard !isPureFade(animation) else { return false }
     let framesPerSecond = Float(maxFps)
@@ -103,6 +104,7 @@ public nonisolated enum TiebaAnimationFrameRate {
   ///   ③ 它并不影响 `preferredFrameRateRange` 的生效：后者自 iOS 15 起是公开属性，
   ///      由系统帧率仲裁直接消费，原因码只是上游用来给仲裁器"加权"的私有提示。
   /// 也就是说：删掉只损失一点调度优先级，保留则承担崩溃与审核风险 —— 删。
+  @available(iOS 15.0, *)
   nonisolated private static func applyRange(_ range: CAFrameRateRange, to animation: CAAnimation) {
     animation.preferredFrameRateRange = range
     guard let group = animation as? CAAnimationGroup else { return }

@@ -649,19 +649,33 @@ private final class TiebaProfileMetaItem: UIControl {
 /// 关注 / 拉黑按钮（小尺寸胶囊；关注=Filled、已关注=Gray、拉黑=Gray）。
 private final class TiebaProfileActionButton: UIButton {
   func configure(title: String, systemImage: String, prominent: Bool, tint: UIColor) {
-    var config = prominent
-      ? UIButton.Configuration.filled()
-      : UIButton.Configuration.gray()
-    config.title = title
-    config.image = UIImage(
+    let icon = UIImage(
       systemName: systemImage,
       withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)
     )
-    config.imagePadding = 4
-    config.buttonSize = .small
-    config.cornerStyle = .capsule
-    if prominent { config.baseBackgroundColor = tint }
-    configuration = config
+    if #available(iOS 15.0, *) {
+      var config = prominent
+        ? UIButton.Configuration.filled()
+        : UIButton.Configuration.gray()
+      config.title = title
+      config.image = icon
+      config.imagePadding = 4
+      config.buttonSize = .small
+      config.cornerStyle = .capsule
+      if prominent { config.baseBackgroundColor = tint }
+      configuration = config
+    } else {
+      tiebaApplyLegacyStyle(
+        title: title,
+        image: icon,
+        font: .systemFont(ofSize: 13, weight: .semibold),
+        foregroundColor: prominent ? .white : .label,
+        backgroundColor: prominent ? tint : .tertiarySystemFill,
+        cornerRadius: 15,
+        insets: UIEdgeInsets(top: 6, left: 12, bottom: 6, right: 12),
+        imagePadding: 4
+      )
+    }
     accessibilityLabel = title
   }
 }
