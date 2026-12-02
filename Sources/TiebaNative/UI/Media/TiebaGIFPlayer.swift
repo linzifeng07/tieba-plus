@@ -497,7 +497,7 @@ final class TiebaGIFPlayer {
     /// 让所有读写点不用关心到底用的是哪一份。
     private let privateFrames = NSCache<NSNumber, UIImage>()
     private var sharedFrames: TiebaGIFFrameShare.Frames?
-    private var shareKey: String?
+    nonisolated(unsafe) private var shareKey: String?
 
     private var frames: NSCache<NSNumber, UIImage> {
         return self.sharedFrames?.cache ?? self.privateFrames
@@ -505,7 +505,7 @@ final class TiebaGIFPlayer {
 
     /// 后台解码器（解析 + 逐帧解码都在它那里）。
     private var decoder: TiebaGIFDecoder?
-    private var link: (any TiebaSharedDisplayLinkDriverLink)?
+    nonisolated(unsafe) private var link: (any TiebaSharedDisplayLinkDriverLink)?
     private weak var imageView: UIImageView?
 
     private var targetSize: CGSize = .zero
@@ -796,13 +796,17 @@ final class TiebaGIFPlayer {
         self.failedFrameDecodes = 0
     }
 
-    isolated deinit {
-        // [移植] Swift 6：link 是 MainActor 隔离的非 Sendable 句柄，nonisolated deinit 读不到，
-        // 用 isolated deinit（SE-0371，本仓工具链支持）让 deinit 跑在主 actor 上。
-        self.link?.invalidate()
-        // 08-08：播放器没了但没走 recycle()（视图被直接丢弃）时，共享池的引用计数也必须还回去，
-        // 否则那份帧位图永远留在池里。
-        self.releaseShare()
+    deinit {
+        let linkBox = self.link.map(TiebaDeinitTransfer.init)
+        let key = self.shareKey
+        if linkBox != nil || key != nil {
+            onMain {
+                linkBox?.value.invalidate()
+                if let key {
+                    TiebaGIFFrameShare.shared.release(key: key)
+                }
+            }
+        }
     }
 
     /// 共享池键（08-08）：身份 + 目标像素尺寸 + contentMode。取整到像素：

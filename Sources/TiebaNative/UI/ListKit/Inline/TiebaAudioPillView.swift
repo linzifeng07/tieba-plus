@@ -356,7 +356,7 @@ final class TiebaAudioPillView: UIView {
     guard let url = URL(string: src) else { return }
     Task { @MainActor in
       do {
-        let (data, _) = try await URLSession.shared.data(from: url)
+        let (data, _) = try await URLSession.shared.tiebaData(from: url)
         let temp = FileManager.default.temporaryDirectory
           .appendingPathComponent("tieba-audio-\(UUID().uuidString).mp3")
         try data.write(to: temp, options: .atomic)

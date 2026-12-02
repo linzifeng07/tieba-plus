@@ -204,9 +204,9 @@ final class TiebaHttpClient: @unchecked Sendable {
     configuration.httpShouldSetCookies = false
     configuration.httpCookieAcceptPolicy = .never
     configuration.waitsForConnectivity = waitsForConnectivity
-    // iOS 10 起普通 HTTP 会忽略 pipelining 开关；保留无副作用，HTTP/2 复用由
-    // 系统按 TLS ALPN 与单连接多流自动完成，httpMaximumConnectionsPerHost 仅兜底 H1。
-    configuration.httpShouldUsePipelining = true
+    // iOS 14–16 禁用已废弃的 HTTP/1.1 pipelining，避免老版本 CFNetwork/libnetwork 异常；
+    // HTTP/2 多路复用仍由系统按 TLS ALPN 自动完成。
+    configuration.httpShouldUsePipelining = false
     configuration.httpMaximumConnectionsPerHost = 6
     return configuration
   }

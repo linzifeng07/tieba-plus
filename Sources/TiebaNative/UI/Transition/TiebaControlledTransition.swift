@@ -385,15 +385,13 @@ final class TiebaControlledTransitionProperty {
         }
     }
     
-    let layer: CALayer
+    nonisolated(unsafe) let layer: CALayer
     let path: String
     var fromValue: AnyValue
     let toValue: AnyValue
     private let completion: ((Bool) -> Void)?
     
-    private lazy var animationKey: String = {
-        return "MyCustomAnimation_\(Unmanaged.passUnretained(self).toOpaque())"
-    }()
+    private let animationKey = "MyCustomAnimation_\(UUID().uuidString)"
     
     init<T>(layer: CALayer, path: String, fromValue: T, toValue: T, completion: ((Bool) -> Void)?) where T: TiebaTransitionValueProviding {
         self.layer = layer
@@ -405,8 +403,12 @@ final class TiebaControlledTransitionProperty {
         self.update(at: 0.0)
     }
     
-    isolated deinit {
-        self.layer.removeAnimation(forKey: self.animationKey)
+    deinit {
+        let box = TiebaDeinitTransfer(self.layer)
+        let key = self.animationKey
+        onMain {
+            box.value.removeAnimation(forKey: key)
+        }
     }
     
     func update(at fraction: CGFloat) {

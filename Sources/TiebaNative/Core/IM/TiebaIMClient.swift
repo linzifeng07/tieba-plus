@@ -48,8 +48,11 @@ enum TiebaIMClientError: LocalizedError, Sendable {
 // MARK: - 底层 WebSocket 传输与协议 Actor
 
 private actor TiebaIMSocketActor {
-  private static let host = NWEndpoint.Host("im.tieba.baidu.com")
-  private static let port = NWEndpoint.Port(rawValue: 8000)!
+  /// 必须用 `.url(...)` 端点（而非 `.hostPort`）建 NWConnection：
+  /// iOS 14–16 的 `libnetwork.dylib` (`nw_ws_create_client_request` → `nw_endpoint_copy_cfurl`)
+  /// 仅接受 URL 端点（type == 4），传入 `.hostPort` 会在 TCP 建连后传 NULL 给
+  /// `CFStringCreateWithCString` 导致 `_platform_strlen(NULL)` 闪退。
+  private static let wsURL = URL(string: "ws://im.tieba.baidu.com:8000/")!
   private static let clientVersion = "22.15.1.0"
   private static let privateGroupType: Int32 = 6
 
@@ -146,7 +149,7 @@ private actor TiebaIMSocketActor {
     let params = NWParameters.tcp
     params.defaultProtocolStack.applicationProtocols.insert(wsOptions, at: 0)
 
-    let conn = NWConnection(host: Self.host, port: Self.port, using: params)
+    let conn = NWConnection(to: .url(Self.wsURL), using: params)
     connectionGeneration &+= 1
     let gen = connectionGeneration
     connection = conn
@@ -699,7 +702,7 @@ final class TiebaIMClient {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.handleSessionChanged() }
+      onMain { self?.handleSessionChanged() }
     }
 
     NotificationCenter.default.addObserver(
@@ -707,7 +710,7 @@ final class TiebaIMClient {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
+      onMain {
         if TiebaSession.isLoggedIn {
           self?.connectAndSyncIfNeeded()
         }
@@ -719,7 +722,7 @@ final class TiebaIMClient {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
+      onMain {
         self?.reconnectTask?.cancel()
         self?.reconnectTask = nil
         Task { await self?.socketActor.disconnect() }

@@ -15,6 +15,70 @@ nonisolated func tiebaSleep(milliseconds: Int) async throws {
   try await Task.sleep(nanoseconds: ns)
 }
 
+// MARK: - URLSession 异步数据请求（替代 iOS 15+ URLSession.data(for:/from:)）
+
+private final class TiebaURLSessionTaskBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var task: URLSessionDataTask?
+  private var cancelled = false
+
+  func store(_ task: URLSessionDataTask) {
+    let shouldCancel: Bool
+    lock.lock()
+    if cancelled {
+      shouldCancel = true
+    } else {
+      self.task = task
+      shouldCancel = false
+    }
+    lock.unlock()
+    if shouldCancel {
+      task.cancel()
+    }
+  }
+
+  func cancel() {
+    let toCancel: URLSessionDataTask?
+    lock.lock()
+    cancelled = true
+    toCancel = task
+    task = nil
+    lock.unlock()
+    toCancel?.cancel()
+  }
+}
+
+extension URLSession {
+  /// 原生基于 `dataTask(with:completionHandler:)` 的 async 封装：
+  /// iOS 14 起原生可用，不依赖高版本 SDK 的 `@_backDeploy` `NSURLSession.data(for:)` 桥接层。
+  nonisolated func tiebaData(for request: URLRequest) async throws -> (Data, URLResponse) {
+    let box = TiebaURLSessionTaskBox()
+    return try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        let task = dataTask(with: request) { data, response, error in
+          if let error {
+            continuation.resume(throwing: error)
+            return
+          }
+          guard let data, let response else {
+            continuation.resume(throwing: URLError(.badServerResponse))
+            return
+          }
+          continuation.resume(returning: (data, response))
+        }
+        box.store(task)
+        task.resume()
+      }
+    } onCancel: {
+      box.cancel()
+    }
+  }
+
+  nonisolated func tiebaData(from url: URL) async throws -> (Data, URLResponse) {
+    try await tiebaData(for: URLRequest(url: url))
+  }
+}
+
 // MARK: - UIWindowScene.keyWindow（iOS 15+）
 
 extension UIWindowScene {

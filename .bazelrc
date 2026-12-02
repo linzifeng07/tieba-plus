@@ -9,6 +9,9 @@
 
 build --apple_platform_type=ios
 build --ios_minimum_os=14.0
+# iOS 14 非 arm64e 设备（A11 及更老）以及部分 iOS 14–16 侧载重签/注入工具不兼容
+# Xcode 26 默认生成的 LC_DYLD_CHAINED_FIXUPS，显式回退为传统 LC_DYLD_INFO_ONLY。
+build --linkopt=-Wl,-no_fixup_chains
 build --verbose_failures
 
 # 编译模式：默认 Debug（模拟器与日常调试用），--config=release 切 opt。

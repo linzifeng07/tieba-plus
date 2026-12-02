@@ -148,7 +148,7 @@ enum TiebaReleaseAPI {
   /// failed"）——这是用户唯一能看到的网络错误字符串，必须与迁移前逐字一致。
   private static func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
     do {
-      let (data, response) = try await URLSession.shared.data(for: request)
+      let (data, response) = try await URLSession.shared.tiebaData(for: request)
       guard let http = response as? HTTPURLResponse else {
         throw TiebaUpdateError(message: "Network request failed")
       }

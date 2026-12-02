@@ -556,7 +556,7 @@ public enum TiebaNuke {
     request.httpMethod = "HEAD"
     request.networkServiceType = .responsiveData
     request.setValue(referer, forHTTPHeaderField: "Referer")
-    guard let (_, response) = try? await sharedSession.data(for: request),
+    guard let (_, response) = try? await sharedSession.tiebaData(for: request),
           let http = response as? HTTPURLResponse else { return nil }
     let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
     if contentType.contains("image/gif") {
@@ -603,7 +603,7 @@ public enum TiebaNuke {
     request.networkServiceType = .responsiveData
     request.setValue(referer, forHTTPHeaderField: "Referer")
     request.setValue("bytes=0-5", forHTTPHeaderField: "Range")
-    guard let (data, response) = try? await sharedSession.data(for: request),
+    guard let (data, response) = try? await sharedSession.tiebaData(for: request),
           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode)
     else { return nil }
     return data.starts(with: [0x47, 0x49, 0x46, 0x38])
@@ -617,7 +617,7 @@ public enum TiebaNuke {
     config.waitsForConnectivity = true
     config.timeoutIntervalForRequest = 20
     config.timeoutIntervalForResource = 60
-    config.httpShouldUsePipelining = true
+    config.httpShouldUsePipelining = false
     config.httpMaximumConnectionsPerHost = 3
     return URLSession(configuration: config)
   }()
@@ -692,8 +692,8 @@ public enum TiebaNuke {
     configuration.waitsForConnectivity = true
     configuration.timeoutIntervalForRequest = 20
     configuration.timeoutIntervalForResource = 120
-    // 同一 session 全 App 复用；HTTP/2 由系统按 ALPN 自动多路复用。
-    configuration.httpShouldUsePipelining = true
+    // iOS 14–16 禁用已废弃的 HTTP/1.1 pipelining；HTTP/2 仍由系统按 ALPN 自动多路复用。
+    configuration.httpShouldUsePipelining = false
     configuration.httpMaximumConnectionsPerHost = 6
 
     var headers = configuration.httpAdditionalHeaders ?? [:]

@@ -1,7 +1,7 @@
-import ActivityKit
 import Foundation
 
-/// Live Activity 状态载荷（纯 Foundation 值类型，无 ActivityKit 符号依赖，iOS 14 可安全构造）。
+/// Live Activity 状态载荷（ios14 专用包不附带 iOS 17 Live Activity 扩展，
+/// 保持纯 Foundation 值类型、零 ActivityKit 链接依赖，避免老系统符号与扩展校验问题）。
 public struct TiebaLiveActivityContentState: Codable, Hashable, Sendable {
   public var title: String
   public var subtitle: String?
@@ -62,21 +62,5 @@ public struct TiebaLiveActivityContentState: Codable, Hashable, Sendable {
       trailing: raw["trailing"] as? String,
       extra: raw["extra"] as? [String: String]
     )
-  }
-}
-
-// Sendable 显式声明（public 值类型不会隐式推断）：ActivityContent 的 Sendable
-// 条件正是 `State: Sendable`，而 Live Activity 的 update/end 是 nonisolated async，
-// 内容状态必须能跨隔离域传递。
-@available(iOS 16.1, *)
-public struct TiebaLiveActivityKitAttributes: ActivityAttributes, Sendable {
-  public typealias ContentState = TiebaLiveActivityContentState
-
-  public var name: String
-  public var extra: [String: String]?
-
-  public init(name: String, extra: [String: String]? = nil) {
-    self.name = name
-    self.extra = extra
   }
 }

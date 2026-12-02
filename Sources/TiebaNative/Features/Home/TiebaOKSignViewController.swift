@@ -14,7 +14,7 @@ import UIKit
 final class TiebaOKSignViewController: UIViewController {
   private let form = TiebaSettingsForm.makeForm()
   private let service = TiebaSignService.shared
-  private var observerID: UUID?
+  nonisolated(unsafe) private var observerID: UUID?
   private var resultDismissed = false
   private var isScheduled = false
   /// 签到成功的浮层（彩带 + 对勾），播完自己从父视图摘掉并把这里置空。
@@ -40,12 +40,9 @@ final class TiebaOKSignViewController: UIViewController {
     reload()
   }
 
-  // 观察者要在主 actor 上摘（TiebaSignService 是 @MainActor 单例）。
-  // 用 isolated deinit 而不是在 nonisolated deinit 里 assumeIsolated：
-  // 前者由编译器保证 deinit 跑在主 actor 上，后者是「断言此刻已在」的绕过写法。
-  isolated deinit {
+  deinit {
     guard let observerID else { return }
-    TiebaSignService.shared.removeProgressObserver(observerID)
+    onMain { TiebaSignService.shared.removeProgressObserver(observerID) }
   }
 
   override func viewDidAppear(_ animated: Bool) {

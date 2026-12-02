@@ -634,7 +634,7 @@ public final class TiebaTooltipController: UIViewController {
     /// 关闭回调，参数是「是不是点在气泡里」。
     public var dismissed: ((Bool) -> Void)?
 
-    private var timeoutTimer: Timer?
+    nonisolated(unsafe) private var timeoutTimer: Timer?
     private var hasLaidOutOnce = false
     private var lastLayoutSize: CGSize?
 
@@ -653,8 +653,13 @@ public final class TiebaTooltipController: UIViewController {
         fatalError("init(coder:) has not been implemented")
     }
 
-    isolated deinit {
-        self.timeoutTimer?.invalidate()
+    deinit {
+        if let timer = self.timeoutTimer {
+            let box = TiebaDeinitTransfer(timer)
+            onMain {
+                box.value.invalidate()
+            }
+        }
     }
 
     private var tooltipView: TiebaTooltipContentView {

@@ -6,7 +6,7 @@ workflows:
     environment:
       xcode: latest
       vars:
-        RELEASE_TAG: "v2.2.0-plus.8"
+        RELEASE_TAG: "v2.2.0-plus.10"
         CONFIGURATION: "Release"
     cache:
       cache_paths:

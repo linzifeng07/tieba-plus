@@ -15,7 +15,8 @@ ios_application(
     bundle_id = "com.tiebalite.app",
     bundle_name = "tiebalite",
     entitlements = "//TiebaLite:tiebalite.entitlements",
-    extensions = ["//Extensions/TiebaLiveActivity:extension"],
+    # ios14 专用包不打包 iOS 17.0 的 TiebaLiveActivity.appex，避免 iOS 14–16 安装/侧载校验失败或闪退。
+    extensions = [],
     families = [
         "iphone",
         "ipad",
@@ -75,13 +76,16 @@ out="$$PWD/$@"
 tmp="$$(mktemp -d)"
 trap 'rm -rf "$$tmp"' EXIT
 unzip -q "$$ipa" -d "$$tmp"
-# 只剥主二进制与 PlugIns/*.appex 里的 Mach-O，跳过 Frameworks/*.dylib（如 iOS 14 向后兼容的
+# 只剥主二进制里的 Mach-O，跳过 Frameworks/*.dylib（如 iOS 14 向后兼容的
 # libswift_Concurrency.dylib：苹果官方已预剥离且带标准页对齐，无需再次 strip）。
 find "$$tmp/Payload" -type f ! -path '*/Frameworks/*' -print0 | while IFS= read -r -d '' file; do
   case "$$(file -b "$$file")" in
     Mach-O*) xcrun strip -x "$$file" ;;
   esac
 done
+# 剥离后重补 ad-hoc 签名，保证 IPA 自身通过 codesign --verify --deep --strict，
+# 兼容 TrollStore / AltStore / SideStore / ESign 等各版本签名工具。
+codesign --force --sign - "$$tmp/Payload/tiebalite.app"
 ( cd "$$tmp" && zip -qry "$$out" Payload )
 echo "stripped: $$out ($$(wc -c <"$$out" | tr -d ' ') bytes)"
 """,

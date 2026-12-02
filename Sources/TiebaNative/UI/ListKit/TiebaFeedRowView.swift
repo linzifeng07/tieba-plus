@@ -139,7 +139,7 @@ public final class TiebaFeedRowView: UIView, UIScrollViewDelegate {
     let scale: CGFloat
   }
   var placedToken: PlacedToken?
-  private var voiceOverStatusObserver: NSObjectProtocol?
+  nonisolated(unsafe) private var voiceOverStatusObserver: NSObjectProtocol?
   var applying = false
   var stripItems: [TiebaFeedRowMediaItemView] = []
   var stripFrames: [CGRect] = []
@@ -209,9 +209,11 @@ public final class TiebaFeedRowView: UIView, UIScrollViewDelegate {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      guard let self else { return }
-      self.placedToken = nil
-      self.setNeedsLayout()
+      onMain {
+        guard let self else { return }
+        self.placedToken = nil
+        self.setNeedsLayout()
+      }
     }
 
     // 卡片容器：扁平档直接是行内容面，不再画灰白卡。
@@ -375,7 +377,7 @@ public final class TiebaFeedRowView: UIView, UIScrollViewDelegate {
     }
   }
 
-  isolated deinit {
+  deinit {
     if let voiceOverStatusObserver {
       NotificationCenter.default.removeObserver(voiceOverStatusObserver)
     }
