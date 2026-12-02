@@ -72,7 +72,7 @@ final class TiebaPortalSourceView: UIView {
     }
 
     private var portalReferences: [PortalReference] = []
-    private weak var globalPortalView: (any TiebaGlobalPortalHosting)?
+    nonisolated(unsafe) private weak var globalPortalView: (any TiebaGlobalPortalHosting)?
 
     /// 是否需要「整窗级」portal（用于跨层级呈现，例如从 cell 里浮到 window 上）。
     /// 打开时自身 alpha 归零（内容由整窗 portal 呈现），关闭时恢复。
@@ -98,15 +98,13 @@ final class TiebaPortalSourceView: UIView {
         }
     }
 
-    // [移植] Swift 6 的必需改动：`globalPortalView` 是非 Sendable 的协议存在类型，
-    // 而 nonisolated deinit 不允许读它（编译报 "cannot access property ... from nonisolated deinit"）。
-    // 解法是 `isolated deinit`（SE-0371，Swift 6.1+，本仓工具链 Swift 6.4）：
-    // deinit 本体在主 actor 上执行 —— 对 UIView 来说这本来就是它该有的语义。
-    // 这不是绕过（不是 @unchecked / assumeIsolated / nonisolated(unsafe)），是编译器给的正式写法。
-    isolated deinit {
+    deinit {
         // 上游同款：视图没了，整窗 portal 也要撤掉。
         if let globalPortalView = self.globalPortalView {
-            globalPortalView.triggerWasRemoved()
+            let box = TiebaDeinitTransfer(globalPortalView)
+            onMain {
+                box.value.triggerWasRemoved()
+            }
         }
     }
 

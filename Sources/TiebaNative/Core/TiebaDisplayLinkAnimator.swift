@@ -326,7 +326,7 @@ private let isIpad: Bool = {
 //        由 CADisplayLink 在主线程回调 tick()，并且 deinit 需要访问非 Sendable 的 Link 成员；
 //        隔离域与既有实际用法一致，调用方（ContextGesture 等 UI 代码）本就在主线程。
 @MainActor public final class TiebaDisplayLinkAnimator {
-    private var displayLink: TiebaSharedDisplayLinkDriver.Link?
+    nonisolated(unsafe) private var displayLink: TiebaSharedDisplayLinkDriver.Link?
     private let duration: Double
     private let fromValue: CGFloat
     private let toValue: CGFloat
@@ -353,11 +353,14 @@ private let isIpad: Bool = {
         self.displayLink?.isPaused = false
     }
     
-    // [移植] Swift 6：displayLink 是非 Sendable 的存在类型（any TiebaSharedDisplayLinkDriverLink），
-    //        nonisolated deinit 不能访问；本类整类 @MainActor，故用 Swift 6.2 的 isolated deinit。
-    isolated deinit {
-        self.displayLink?.isPaused = true
-        self.displayLink?.invalidate()
+    deinit {
+        if let displayLink = self.displayLink {
+            let box = TiebaDeinitTransfer(displayLink)
+            onMain {
+                box.value.isPaused = true
+                box.value.invalidate()
+            }
+        }
     }
     
     public func invalidate() {
@@ -384,7 +387,7 @@ private let isIpad: Bool = {
 
 // [移植] Swift 6：与 TiebaDisplayLinkAnimator 同理（MainActor 单例 + CADisplayLink 主线程回调 + 非 Sendable Link 成员）。
 @MainActor public final class TiebaConstantDisplayLinkAnimator {
-    private var displayLink: TiebaSharedDisplayLinkDriver.Link?
+    nonisolated(unsafe) private var displayLink: TiebaSharedDisplayLinkDriver.Link?
     private let update: () -> Void
     private var completed = false
     
@@ -417,12 +420,13 @@ private let isIpad: Bool = {
         self.update = update
     }
     
-    // [移植] Swift 6：同 TiebaDisplayLinkAnimator.deinit，本类整类 @MainActor，故用 isolated deinit
-    //        访问非 Sendable 的 displayLink。
-    isolated deinit {
+    deinit {
         if let displayLink = self.displayLink {
-            displayLink.isPaused = true
-            displayLink.invalidate()
+            let box = TiebaDeinitTransfer(displayLink)
+            onMain {
+                box.value.isPaused = true
+                box.value.invalidate()
+            }
         }
     }
     

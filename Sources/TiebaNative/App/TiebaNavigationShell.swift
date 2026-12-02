@@ -137,6 +137,9 @@ public final class TiebaMainTabBarController: UITabBarController {
   /// （折叠按钮与快捷手势由系统提供，本仓不自造一套）。**底栏保留**：侧边栏
   /// 收起时它就是常规底栏，展开时两者是同一组 tab 的两种呈现，选中态由系统同步。
   func configureSidebar() {
+    // iPhone 上二级页（如搜索页）直接压在根容器栈（shellNav）上，返回按钮文字取自栈底 tab 的 navigationItem：
+    // 设为 .minimal 避免 iOS 17/18 显示 "< Back" 挤占搜索框宽度。
+    navigationItem.backButtonDisplayMode = .minimal
     // iOS 17 没有 tabs 模型、没有 mode、没有侧边栏：底栏就是系统默认形态，
     // 这里什么都不用配（iPad 在 17 上也是底栏，与手机同形）。
     // 降级：iOS 17 无侧边栏/无 tabSidebar 形态（mode/sidebar 均为 iOS 18+）。
@@ -460,6 +463,8 @@ public final class TiebaRouteHostViewController: UIViewController {
 
   private func applyRouteChrome() {
     let entry = TiebaRouteTable.entry(named: route.name)
+    // 只要箭头：上一屏标题（或 iOS 17/18 默认英文 "Back"）不进返回按钮，给搜索框等 titleView 留足宽度。
+    navigationItem.backButtonDisplayMode = .minimal
     switch entry?.chrome ?? .standard {
     case .hidden:
       navigationItem.title = ""
@@ -468,8 +473,6 @@ public final class TiebaRouteHostViewController: UIViewController {
       break
     case .standard:
       navigationItem.title = entry?.title ?? ""
-      // 只要箭头：上一屏标题不进返回按钮（'minimal' 语义）。
-      navigationItem.backButtonDisplayMode = .minimal
     }
   }
 

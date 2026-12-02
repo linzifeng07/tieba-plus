@@ -153,7 +153,7 @@ public final class TiebaAppBootstrap {
       TiebaShareSheet.prewarm()
     }
     TiebaForegroundNotifier.shared.handleDidBecomeActive()
-    presentLaunchDisclaimerIfNeeded()
+    scheduleLaunchDisclaimerIfNeeded()
   }
 
   /// 进后台：触觉引擎销毁省电。
@@ -252,7 +252,7 @@ public final class TiebaAppBootstrap {
       forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main
     ) { _ in
       TiebaNuke.clearCaches()
-      MainActor.assumeIsolated {
+      onMain {
         TiebaFeedRowTextCanvas.invalidateCache()
         TiebaGIFPlayer.purgeFrameCachesForMemoryWarning()
       }

@@ -30,10 +30,12 @@ enum TiebaInteractionDisclaimer {
     onAccepted: (() -> Void)? = nil
   ) {
     guard !isAccepted else { return }
-    guard let root = window?.rootViewController else { return }
+    guard let root = window?.rootViewController, root.viewIfLoaded?.window != nil else { return }
     let presenter = topPresenter(from: root)
     if presenter is TiebaDisclaimerViewController { return }
-    if presenter.isBeingPresented || presenter.isBeingDismissed { return }
+    if presenter.isBeingPresented || presenter.isBeingDismissed || presenter.presentedViewController != nil {
+      return
+    }
     let controller = TiebaDisclaimerViewController(mode: .mandatory(onAccepted: onAccepted))
     presenter.present(controller, animated: true)
   }
@@ -119,7 +121,7 @@ final class TiebaDisclaimerViewController: UIViewController, UITextFieldDelegate
   private let footerHairline = UIView()
   private let actionButton = UIButton(type: .system)
   private var footerBottomConstraint: NSLayoutConstraint?
-  private var keyboardObserver: NSObjectProtocol?
+  nonisolated(unsafe) private var keyboardObserver: NSObjectProtocol?
 
   private var isMandatory: Bool {
     if case .mandatory = mode { return true }
@@ -146,7 +148,7 @@ final class TiebaDisclaimerViewController: UIViewController, UITextFieldDelegate
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  isolated deinit {
+  deinit {
     if let keyboardObserver {
       NotificationCenter.default.removeObserver(keyboardObserver)
     }
@@ -473,7 +475,7 @@ final class TiebaDisclaimerViewController: UIViewController, UITextFieldDelegate
       else { return }
       let duration = (info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
       let curveRaw = (info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt) ?? 7
-      MainActor.assumeIsolated {
+      onMain {
         self?.handleKeyboardFrame(endFrame: endFrame, duration: duration, curveRaw: curveRaw)
       }
     }

@@ -60,11 +60,11 @@ final class TiebaWebViewController: UIViewController {
   /// 首次加载只做一次（viewDidAppear 会因 SafariVC 覆盖/关闭再触发）
   private var didPerformInitialNavigation = false
   private var didLoadOnce = false
-  private var cookiesObserverInstalled = false
+  nonisolated(unsafe) private var cookieObserver: TiebaWebCookieObserver?
   /// 上一次失败的地址（错误页「重试」用它；成功导航后清空）。
   private var failedURL: String?
-  /// 未决 JS 弹窗的兜底取消回调，防止页面离屏/释放时未调用 completionHandler 触发 WebKit 异常。
-  private var pendingJSPanelCancels: [UUID: () -> Void] = [:]
+  /// 未决 JS 弹窗的兜底取消注册表（线程安全，自身 deinit 自动清理）。
+  private let pendingJSPanels = TiebaWebJSPanelRegistry()
 
   // MARK: - 视图
   private let toolbar = UIView()
@@ -99,11 +99,11 @@ final class TiebaWebViewController: UIViewController {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  isolated deinit {
-    removeCookieObserver()
-    cancelPendingJSPanels()
-    webView.navigationDelegate = nil
-    webView.uiDelegate = nil
+  deinit {
+    pendingJSPanels.cancelAll()
+    if let observer = cookieObserver {
+      onMain { WKWebsiteDataStore.default().httpCookieStore.remove(observer) }
+    }
   }
 
   // MARK: - 生命周期
@@ -143,19 +143,11 @@ final class TiebaWebViewController: UIViewController {
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    // WKHTTPCookieStore 是进程级单例、强引用观察者，离屏必须摘（同登录页 WebView）。
+    // WKHTTPCookieStore 是进程级单例、弱引用观察者，离屏必须摘（同登录页 WebView）。
     removeCookieObserver()
     loadingOverlay.setPulsing(false)
-    if isBeingDismissed || isMovingFromParent {
-      cancelPendingJSPanels()
-    }
-  }
-
-  private func cancelPendingJSPanels() {
-    let cancels = Array(pendingJSPanelCancels.values)
-    pendingJSPanelCancels.removeAll()
-    for cancel in cancels {
-      cancel()
+    if isBeingDismissed || isMovingFromParent || (parent?.isBeingDismissed ?? false) {
+      pendingJSPanels.cancelAll()
     }
   }
 
@@ -368,15 +360,16 @@ final class TiebaWebViewController: UIViewController {
   }
 
   private func installCookieObserver() {
-    guard !cookiesObserverInstalled else { return }
-    cookiesObserverInstalled = true
-    webView.configuration.websiteDataStore.httpCookieStore.add(self)
+    guard cookieObserver == nil else { return }
+    let observer = TiebaWebCookieObserver()
+    cookieObserver = observer
+    webView.configuration.websiteDataStore.httpCookieStore.add(observer)
   }
 
   private func removeCookieObserver() {
-    guard cookiesObserverInstalled else { return }
-    cookiesObserverInstalled = false
-    webView.configuration.websiteDataStore.httpCookieStore.remove(self)
+    guard let observer = cookieObserver else { return }
+    cookieObserver = nil
+    webView.configuration.websiteDataStore.httpCookieStore.remove(observer)
   }
 
   // MARK: - 动作（触觉调用点与原页面一致）
@@ -659,21 +652,58 @@ final class TiebaWebJSPanelGuard: @unchecked Sendable {
   }
 }
 
+/// 线程安全的未决 JS 弹窗注册表：持有各弹窗的兜底取消闭包，并在页面退出或自身释放时自动兜底，
+/// 彻底避免在 `UIViewController` 上使用 `isolated deinit`（规避 Swift 6.2 在 iOS 18.4+ 的
+/// `_swift_task_deinitOnExecutor` / `UUID` 销毁崩溃，见 swift#85500 / swift#85221）。
+final class TiebaWebJSPanelRegistry: @unchecked Sendable {
+  private let lock = NSLock()
+  private var cancels: [UUID: @Sendable () -> Void] = [:]
+
+  func register(_ token: UUID, cancel: @escaping @Sendable () -> Void) {
+    lock.withLock {
+      cancels[token] = cancel
+    }
+  }
+
+  func remove(_ token: UUID) {
+    _ = lock.withLock {
+      cancels.removeValue(forKey: token)
+    }
+  }
+
+  func cancelAll() {
+    let pending: [@Sendable () -> Void] = lock.withLock {
+      let values = Array(cancels.values)
+      cancels.removeAll()
+      return values
+    }
+    for cancel in pending {
+      cancel()
+    }
+  }
+
+  deinit {
+    cancelAll()
+  }
+}
+
 extension TiebaWebViewController: WKUIDelegate {
   func webView(
     _ webView: WKWebView,
     runJavaScriptAlertPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor @Sendable () -> Void
+    completionHandler: @escaping @MainActor () -> Void
   ) {
     let token = UUID()
+    let registry = pendingJSPanels
+    let completion = TiebaDeinitTransfer(completionHandler)
     let guardBox = TiebaWebJSPanelGuard(
-      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      fallback: { completionHandler() }
+      onFinish: { registry.remove(token) },
+      fallback: { completion.value() }
     )
     presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
       alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
-        guardBox.finish { completionHandler() }
+        guardBox.finish { completion.value() }
       })
     }
   }
@@ -685,8 +715,9 @@ extension TiebaWebViewController: WKUIDelegate {
     completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
     let token = UUID()
+    let registry = pendingJSPanels
     let guardBox = TiebaWebJSPanelGuard(
-      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
+      onFinish: { registry.remove(token) },
       fallback: { completionHandler(false) }
     )
     presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
@@ -704,21 +735,23 @@ extension TiebaWebViewController: WKUIDelegate {
     runJavaScriptTextInputPanelWithPrompt prompt: String,
     defaultText: String?,
     initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor @Sendable (String?) -> Void
+    completionHandler: @escaping @MainActor (String?) -> Void
   ) {
     let token = UUID()
+    let registry = pendingJSPanels
+    let completion = TiebaDeinitTransfer(completionHandler)
     let guardBox = TiebaWebJSPanelGuard(
-      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      fallback: { completionHandler(nil) }
+      onFinish: { registry.remove(token) },
+      fallback: { completion.value(nil) }
     )
     presentJavaScriptPanel(token: token, message: prompt, cancel: { guardBox.cancel() }) { alert in
       alert.addTextField { textField in textField.text = defaultText }
       alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
         let value = alert.textFields?.last?.text
-        guardBox.finish { completionHandler(value) }
+        guardBox.finish { completion.value(value) }
       })
       alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
-        guardBox.finish { completionHandler(nil) }
+        guardBox.finish { completion.value(nil) }
       })
     }
   }
@@ -726,7 +759,7 @@ extension TiebaWebViewController: WKUIDelegate {
   private func presentJavaScriptPanel(
     token: UUID,
     message: String,
-    cancel: @escaping () -> Void,
+    cancel: @escaping @Sendable () -> Void,
     actions: (UIAlertController) -> Void
   ) {
     guard !isBeingDismissed, viewIfLoaded?.window != nil else {
@@ -742,7 +775,7 @@ extension TiebaWebViewController: WKUIDelegate {
       cancel()
       return
     }
-    pendingJSPanelCancels[token] = cancel
+    pendingJSPanels.register(token, cancel: cancel)
     let alert = UIAlertController(title: "", message: message, preferredStyle: .alert)
     actions(alert)
     presenter.present(alert, animated: true)
@@ -751,7 +784,7 @@ extension TiebaWebViewController: WKUIDelegate {
 
 // MARK: - WKHTTPCookieStoreObserver
 
-extension TiebaWebViewController: WKHTTPCookieStoreObserver {
+private final class TiebaWebCookieObserver: NSObject, WKHTTPCookieStoreObserver, @unchecked Sendable {
   nonisolated func cookiesDidChange(in cookieStore: WKHTTPCookieStore) {
     // WK 侧 cookie 变化 → 写回 Foundation 存储（旧包 cookiesDidChangeInCookieStore 同款）。
     // 使用 async 桥接而非手写闭包，避免 WebKit 在非主线程回调时触发 Swift 6 隔离陷阱。

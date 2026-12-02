@@ -69,7 +69,7 @@ final class TiebaGlassTouchEffect {
     private var appliedState: State?
     var parameters = Parameters()
 
-    private let radialHighlightLayer: CAGradientLayer = {
+    nonisolated(unsafe) private let radialHighlightLayer: CAGradientLayer = {
         let layer = CAGradientLayer()
         layer.type = .radial
         let baseGradientAlpha: CGFloat = 0.5
@@ -108,10 +108,11 @@ final class TiebaGlassTouchEffect {
         }
     }
 
-    // Swift 6：nonisolated deinit 不许读 @MainActor 存储属性；isolated deinit 是编译器给的正式写法
-    //（本仓先例：UI/Drawing/TiebaPortalSourceView 的 isolated deinit）。
-    isolated deinit {
-        self.radialHighlightLayer.removeFromSuperlayer()
+    deinit {
+        let box = TiebaDeinitTransfer(self.radialHighlightLayer)
+        onMain {
+            box.value.removeFromSuperlayer()
+        }
     }
 
     // MARK: 状态输入

@@ -42,7 +42,7 @@ final class TiebaPointerInteraction: NSObject, UIPointerInteractionDelegate {
     private let willEnter: () -> Void
     private let willExit: () -> Void
     private weak var customInteractionView: UIView?
-    private weak var interaction: UIPointerInteraction?
+    nonisolated(unsafe) private weak var interaction: UIPointerInteraction?
 
     init(
         view: UIView,
@@ -62,11 +62,12 @@ final class TiebaPointerInteraction: NSObject, UIPointerInteractionDelegate {
         self.interaction = interaction
     }
 
-    // 上游 PointerInteractionImpl.deinit 同款：交互对象不是自动回收的。
-    //（Swift 6 的 isolated deinit，先例见 UI/Drawing/TiebaPortalSourceView.swift:104。）
-    isolated deinit {
+    deinit {
         if let interaction = self.interaction {
-            interaction.view?.removeInteraction(interaction)
+            let box = TiebaDeinitTransfer(interaction)
+            onMain {
+                box.value.view?.removeInteraction(box.value)
+            }
         }
     }
 

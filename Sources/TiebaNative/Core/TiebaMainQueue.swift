@@ -23,3 +23,11 @@ func onMain(_ work: @escaping @MainActor @Sendable () -> Void) {
     DispatchQueue.main.async { MainActor.assumeIsolated { work() } }
   }
 }
+
+/// 将非 Sendable 清理句柄从 nonisolated `deinit` 移交到 `onMain` 主线程执行。
+/// 避免在 `UIViewController`/`UIView`/`NSObject` 子类上使用 Swift 6.2 `isolated deinit`
+/// （其在 iOS 18.4+ 会走 `_swift_task_deinitOnExecutor`，已知会触发 swift#85500 / swift#85221 闪退）。
+struct TiebaDeinitTransfer<Value>: @unchecked Sendable {
+  let value: Value
+  init(_ value: Value) { self.value = value }
+}

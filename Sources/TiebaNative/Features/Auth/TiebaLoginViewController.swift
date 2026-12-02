@@ -84,17 +84,16 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   private var hasVisitedPassport = false
   private var didFinishRedirectLoad = false
   private var didPerformInitialLoad = false
-  private var timeoutTask: Task<Void, Never>?
+  nonisolated(unsafe) private var timeoutTask: Task<Void, Never>?
   /// 提取阶段任务（等 Cookie + 激活）：页面关闭时取消，避免挂起等待泄漏。
-  private var loginTask: Task<Void, Never>?
+  nonisolated(unsafe) private var loginTask: Task<Void, Never>?
   /// CookieStore 变更观察者（提取阶段挂上，收尾/取消时摘除）。
   private var cookieObserver: TiebaLoginCookieObserver?
-  /// 挂起等 cookiesDidChange 的等待者：正常唤醒与取消放行都经
-  /// resumeCookieWaiters（continuation 不能悬着，否则任务与页面互相持有）。
-  private var cookieWaiters: [CheckedContinuation<Void, Never>] = []
-  /// 未决 JS 弹窗（alert/confirm/prompt）的兜底回调：页面关闭/释放前统一释放，
+  /// 挂起等 cookiesDidChange 的等待者：线程安全容器，自身 deinit 自动放行，避免 continuation 泄漏或依赖 isolated deinit。
+  private let cookieWaiters = TiebaLoginCookieWaiterBox()
+  /// 未决 JS 弹窗（alert/confirm/prompt）的兜底注册表：页面关闭/释放前统一释放，
   /// 防止 WebKit 因 completionHandler 未调用抛出 NSInternalInconsistencyException 闪退。
-  private var pendingJSPanelCancels: [UUID: () -> Void] = [:]
+  private let pendingJSPanels = TiebaWebJSPanelRegistry()
 
   init() {
     let configuration = WKWebViewConfiguration()
@@ -112,12 +111,11 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  isolated deinit {
-    cancelLoginTask()
+  deinit {
+    loginTask?.cancel()
     timeoutTask?.cancel()
-    cancelPendingJSPanels()
-    webView.navigationDelegate = nil
-    webView.uiDelegate = nil
+    cookieWaiters.resumeAll()
+    pendingJSPanels.cancelAll()
   }
 
   // MARK: - 生命周期
@@ -193,11 +191,13 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
     }
     await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
       let gate = ClearGate(continuation)
+      var clearTask: Task<Void, Never>?
       let timeoutTask = Task { @MainActor in
         try? await Task.sleep(nanoseconds: 1_500_000_000)
+        clearTask?.cancel()
         gate.finish()
       }
-      Task { @MainActor in
+      clearTask = Task { @MainActor in
         await TiebaCookieStore.clearBaiduAuthCookiesInWebKit()
         timeoutTask.cancel()
         gate.finish()
@@ -209,20 +209,16 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   /// 一起清理——避免回调落到已关闭页面上或触发 WebKit completionHandler 异常。
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
-    guard isBeingDismissed || presentingViewController == nil else { return }
+    let dismissing = isBeingDismissed
+      || (parent?.isBeingDismissed ?? false)
+      || (navigationController?.isBeingDismissed ?? false)
+      || presentingViewController == nil
+    guard dismissing else { return }
     cancelLoginTask()
     timeoutTask?.cancel()
-    cancelPendingJSPanels()
+    pendingJSPanels.cancelAll()
     webView.navigationDelegate = nil
     webView.uiDelegate = nil
-  }
-
-  private func cancelPendingJSPanels() {
-    let cancels = Array(pendingJSPanelCancels.values)
-    pendingJSPanelCancels.removeAll()
-    for cancel in cancels {
-      cancel()
-    }
   }
 
   // MARK: - 底部安全说明
@@ -480,9 +476,7 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   }
 
   private func resumeCookieWaiters() {
-    let waiters = cookieWaiters
-    cookieWaiters.removeAll()
-    for waiter in waiters { waiter.resume() }
+    cookieWaiters.resumeAll()
   }
 
   /// 取消提取任务前必须先放行等待者：continuation 悬着则任务与页面互相持有，
@@ -608,7 +602,7 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   }
 
   private func handleClose() {
-    cancelPendingJSPanels()
+    pendingJSPanels.cancelAll()
     // router.back()：登录页是上推表单，dismiss 即回原页面；栈底兜底切「我的」。
     if !TiebaNavigator.shared.goBack() {
       TiebaNavigator.shared.selectTab(3)
@@ -729,16 +723,18 @@ extension TiebaLoginViewController: WKUIDelegate {
     _ webView: WKWebView,
     runJavaScriptAlertPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor @Sendable () -> Void
+    completionHandler: @escaping @MainActor () -> Void
   ) {
     let token = UUID()
+    let registry = pendingJSPanels
+    let completion = TiebaDeinitTransfer(completionHandler)
     let guardBox = TiebaWebJSPanelGuard(
-      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      fallback: { completionHandler() }
+      onFinish: { registry.remove(token) },
+      fallback: { completion.value() }
     )
     presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
       alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
-        guardBox.finish { completionHandler() }
+        guardBox.finish { completion.value() }
       })
     }
   }
@@ -750,8 +746,9 @@ extension TiebaLoginViewController: WKUIDelegate {
     completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
     let token = UUID()
+    let registry = pendingJSPanels
     let guardBox = TiebaWebJSPanelGuard(
-      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
+      onFinish: { registry.remove(token) },
       fallback: { completionHandler(false) }
     )
     presentJavaScriptPanel(token: token, message: message, cancel: { guardBox.cancel() }) { alert in
@@ -769,21 +766,23 @@ extension TiebaLoginViewController: WKUIDelegate {
     runJavaScriptTextInputPanelWithPrompt prompt: String,
     defaultText: String?,
     initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor @Sendable (String?) -> Void
+    completionHandler: @escaping @MainActor (String?) -> Void
   ) {
     let token = UUID()
+    let registry = pendingJSPanels
+    let completion = TiebaDeinitTransfer(completionHandler)
     let guardBox = TiebaWebJSPanelGuard(
-      onFinish: { [weak self] in self?.pendingJSPanelCancels.removeValue(forKey: token) },
-      fallback: { completionHandler(nil) }
+      onFinish: { registry.remove(token) },
+      fallback: { completion.value(nil) }
     )
     presentJavaScriptPanel(token: token, message: prompt, cancel: { guardBox.cancel() }) { alert in
       alert.addTextField { textField in textField.text = defaultText }
       alert.addAction(UIAlertAction(title: "Ok", style: .default) { _ in
         let value = alert.textFields?.last?.text
-        guardBox.finish { completionHandler(value) }
+        guardBox.finish { completion.value(value) }
       })
       alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in
-        guardBox.finish { completionHandler(nil) }
+        guardBox.finish { completion.value(nil) }
       })
     }
   }
@@ -791,7 +790,7 @@ extension TiebaLoginViewController: WKUIDelegate {
   private func presentJavaScriptPanel(
     token: UUID,
     message: String,
-    cancel: @escaping () -> Void,
+    cancel: @escaping @Sendable () -> Void,
     actions: (UIAlertController) -> Void
   ) {
     guard !isBeingDismissed, viewIfLoaded?.window != nil else {
@@ -807,10 +806,38 @@ extension TiebaLoginViewController: WKUIDelegate {
       cancel()
       return
     }
-    pendingJSPanelCancels[token] = cancel
+    pendingJSPanels.register(token, cancel: cancel)
     let alert = UIAlertController(title: "", message: message, preferredStyle: .alert)
     actions(alert)
     presenter.present(alert, animated: true)
+  }
+}
+
+// MARK: - Cookie 等待者容器
+
+private final class TiebaLoginCookieWaiterBox: @unchecked Sendable {
+  private let lock = NSLock()
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+
+  func append(_ continuation: CheckedContinuation<Void, Never>) {
+    lock.withLock {
+      waiters.append(continuation)
+    }
+  }
+
+  func resumeAll() {
+    let current: [CheckedContinuation<Void, Never>] = lock.withLock {
+      let items = waiters
+      waiters.removeAll()
+      return items
+    }
+    for waiter in current {
+      waiter.resume()
+    }
+  }
+
+  deinit {
+    resumeAll()
   }
 }
 

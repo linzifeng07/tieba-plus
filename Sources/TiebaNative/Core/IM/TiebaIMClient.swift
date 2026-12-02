@@ -699,7 +699,7 @@ final class TiebaIMClient {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.handleSessionChanged() }
+      onMain { self?.handleSessionChanged() }
     }
 
     NotificationCenter.default.addObserver(
@@ -707,7 +707,7 @@ final class TiebaIMClient {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
+      onMain {
         if TiebaSession.isLoggedIn {
           self?.connectAndSyncIfNeeded()
         }
@@ -719,7 +719,7 @@ final class TiebaIMClient {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
+      onMain {
         self?.reconnectTask?.cancel()
         self?.reconnectTask = nil
         Task { await self?.socketActor.disconnect() }

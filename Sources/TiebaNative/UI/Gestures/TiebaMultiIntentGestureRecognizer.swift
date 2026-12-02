@@ -214,7 +214,7 @@ final class TiebaMultiIntentGestureRecognizer: UIGestureRecognizer, UIGestureRec
     var maximumTapDuration: TimeInterval = 0.15 {
         didSet { self.machine.maximumTapDuration = self.maximumTapDuration }
     }
-    private var link: (any TiebaSharedDisplayLinkDriverLink)?
+    nonisolated(unsafe) private var link: (any TiebaSharedDisplayLinkDriverLink)?
 
     /// 只认一个手指：多指是缩放/旋转的地盘，不抢。
     override init(target: Any?, action: Selector?) {
@@ -345,8 +345,12 @@ final class TiebaMultiIntentGestureRecognizer: UIGestureRecognizer, UIGestureRec
         }
     }
 
-    isolated deinit {
-        // [移植] isolated deinit：link 是 MainActor 隔离的非 Sendable 句柄，nonisolated deinit 读不到。
-        self.link?.invalidate()
+    deinit {
+        if let link = self.link {
+            let box = TiebaDeinitTransfer(link)
+            onMain {
+                box.value.invalidate()
+            }
+        }
     }
 }

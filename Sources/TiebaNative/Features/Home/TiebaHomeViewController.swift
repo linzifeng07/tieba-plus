@@ -112,13 +112,11 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
   }
 
   private var isLoggedIn: Bool { TiebaUserAPI.isLoggedIn }
-  /// 通知观察者 token 是非 Sendable，而 deinit 默认非隔离 —— 这里用 isolated deinit
-  ///（编译器保证 deinit 跑在主 actor 上），所以不需要 nonisolated(unsafe) 去绕过检查。
-  private var sessionObserver: NSObjectProtocol?
+  nonisolated(unsafe) private var sessionObserver: NSObjectProtocol?
   /// 偏好广播订阅（设置页改在屏键即时生效，见 viewDidLoad）。
-  private var prefToken: NSObjectProtocol?
+  nonisolated(unsafe) private var prefToken: NSObjectProtocol?
 
-  isolated deinit {
+  deinit {
     if let sessionObserver { NotificationCenter.default.removeObserver(sessionObserver) }
     if let prefToken { NotificationCenter.default.removeObserver(prefToken) }
   }
@@ -160,7 +158,7 @@ final class TiebaHomeViewController: UIViewController, TiebaTabReselectable {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated {
+      onMain {
         guard let self else { return }
         TiebaUserAPI.refreshLoginSnapshot()
         self.hasLoadedOnce = false

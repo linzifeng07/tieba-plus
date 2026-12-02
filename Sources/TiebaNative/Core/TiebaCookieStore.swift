@@ -136,8 +136,10 @@ enum TiebaCookieStore {
   static func clearBaiduAuthCookiesInWebKit() async {
     let store = WKWebsiteDataStore.default().httpCookieStore
     let allCookies = await store.allCookies()
+    guard !Task.isCancelled else { return }
     let targets = Self.filterBaiduAuthCookies(allCookies)
     for cookie in targets {
+      guard !Task.isCancelled else { return }
       await store.deleteCookie(cookie)
     }
   }

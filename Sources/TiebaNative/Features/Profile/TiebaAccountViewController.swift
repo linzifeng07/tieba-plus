@@ -6,9 +6,9 @@ final class TiebaAccountViewController: UIViewController {
   private let form = TiebaSettingsForm.makeForm()
   private var accounts: [TiebaAccount] = []
   private var currentUid = ""
-  private var sessionObserver: NSObjectProtocol?
+  nonisolated(unsafe) private var sessionObserver: NSObjectProtocol?
 
-  isolated deinit {
+  deinit {
     if let sessionObserver {
       NotificationCenter.default.removeObserver(sessionObserver)
     }
@@ -28,7 +28,7 @@ final class TiebaAccountViewController: UIViewController {
       object: nil,
       queue: .main
     ) { [weak self] _ in
-      MainActor.assumeIsolated { self?.reload() }
+      onMain { self?.reload() }
     }
   }
 
