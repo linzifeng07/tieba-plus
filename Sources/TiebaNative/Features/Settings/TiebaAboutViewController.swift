@@ -32,6 +32,7 @@ final class TiebaAboutViewController: UIViewController {
   private static let repoTbclient = "https://github.com/n0099/tbclient.protobuf"
 
   private static let updateFooter = "更新源为 GitHub 仓库（linzifeng07/tieba-plus）的 Releases。可在「设置 → 通用 → 自动检测更新」开启启动时自动检查。"
+  private static let disclaimerFooter = "Tieba Plus 为非官方开源第三方客户端，发帖、回复及私信功能基于公开社区协议实现，使用前请充分知晓第三方账号风控及内容合规责任。"
   private static let reposFooter = "Tieba Plus 基于 toamdou/TiebaLite-IOS 二次修改开发并沿用 GPL-3.0 协议开源；上游 Kotlin 版（zcc10086/TiebaLite）fork 自 Kotlin 原版（HuanCheng65/TiebaLite）；协议字段定义参考 aiotieba 项目与 n0099/tbclient.protobuf（贴吧客户端 protobuf 定义合集）。"
 
   private let service = TiebaUpdateService.shared
@@ -187,6 +188,18 @@ final class TiebaAboutViewController: UIViewController {
         rows: updateRows
       ),
       TiebaFormSection(
+        title: "免责声明",
+        footer: Self.disclaimerFooter,
+        rows: [
+          TiebaFormRow(
+            id: "interactionDisclaimer",
+            kind: .button,
+            title: "发帖、回复与私信免责声明",
+            icon: "exclamationmark.shield"
+          )
+        ]
+      ),
+      TiebaFormSection(
         title: "仓库与致谢",
         footer: Self.reposFooter,
         rows: repoButtons.map { item in
@@ -207,6 +220,9 @@ final class TiebaAboutViewController: UIViewController {
     switch id {
     case "checkUpdate":
       handleCheck()
+    case "interactionDisclaimer":
+      TiebaSceneHaptics.fire("press")
+      TiebaInteractionDisclaimer.presentReadOnly(from: self)
     case "openRelease":
       TiebaSceneHaptics.fire("press")
       // 原：openRelease(release?.url || RELEASES_PAGE_URL)，强制系统浏览器。

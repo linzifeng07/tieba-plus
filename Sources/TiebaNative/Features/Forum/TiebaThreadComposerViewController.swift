@@ -30,6 +30,7 @@ final class TiebaThreadComposerViewController: UIViewController, UITextViewDeleg
   private let toolbarHairline = UIView()
   private let photoButton = UIButton(type: .system)
   private let emoticonButton = UIButton(type: .system)
+  private let disclaimerButton = UIButton(type: .system)
   private let countLabel = UILabel()
   private var toolbarBottomConstraint: NSLayoutConstraint?
 
@@ -197,6 +198,26 @@ final class TiebaThreadComposerViewController: UIViewController, UITextViewDeleg
     emoticonButton.addTarget(self, action: #selector(handleToggleEmoticons), for: .touchUpInside)
     toolbar.addSubview(emoticonButton)
 
+    var disclaimerConfig = UIButton.Configuration.plain()
+    disclaimerConfig.image = UIImage(
+      systemName: "exclamationmark.shield",
+      withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+    )
+    disclaimerConfig.title = "免责声明"
+    disclaimerConfig.imagePadding = 4
+    disclaimerConfig.baseForegroundColor = .secondaryLabel
+    disclaimerConfig.contentInsets = NSDirectionalEdgeInsets(top: 6, leading: 8, bottom: 6, trailing: 8)
+    disclaimerConfig.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+      var outgoing = incoming
+      outgoing.font = .systemFont(ofSize: 12, weight: .regular)
+      return outgoing
+    }
+    disclaimerButton.configuration = disclaimerConfig
+    disclaimerButton.translatesAutoresizingMaskIntoConstraints = false
+    disclaimerButton.accessibilityLabel = "查看发帖免责声明"
+    disclaimerButton.addTarget(self, action: #selector(handleShowDisclaimer), for: .touchUpInside)
+    toolbar.addSubview(disclaimerButton)
+
     countLabel.translatesAutoresizingMaskIntoConstraints = false
     countLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
     countLabel.textColor = .secondaryLabel
@@ -285,6 +306,9 @@ final class TiebaThreadComposerViewController: UIViewController, UITextViewDeleg
       emoticonButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
       emoticonButton.widthAnchor.constraint(equalToConstant: 40),
       emoticonButton.heightAnchor.constraint(equalToConstant: 40),
+
+      disclaimerButton.leadingAnchor.constraint(equalTo: emoticonButton.trailingAnchor, constant: 4),
+      disclaimerButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
 
       countLabel.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor, constant: -16),
       countLabel.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor),
@@ -378,8 +402,16 @@ final class TiebaThreadComposerViewController: UIViewController, UITextViewDeleg
     }
   }
 
+  @objc private func handleShowDisclaimer() {
+    TiebaSceneHaptics.fire("press")
+    view.endEditing(true)
+    TiebaInteractionDisclaimer.presentReadOnly(from: self)
+  }
+
   @objc private func handlePublish() {
-    submit(vcode: nil, vcodeMD5: nil, vcodeType: nil, uploadedMarkups: nil)
+    TiebaInteractionDisclaimer.ensureAccepted(from: self) { [weak self] in
+      self?.submit(vcode: nil, vcodeMD5: nil, vcodeType: nil, uploadedMarkups: nil)
+    }
   }
 
   private func submit(

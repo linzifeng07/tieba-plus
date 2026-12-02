@@ -83,6 +83,7 @@ public final class TiebaAppBootstrap {
     observeTraitChanges(on: window)
     startSplash()
     installMemoryWarningObserver()
+    scheduleLaunchDisclaimerIfNeeded()
     #if DEBUG
     applyLaunchRouteIfNeeded()
     #endif
@@ -90,6 +91,23 @@ public final class TiebaAppBootstrap {
     // 其余启动项（僵尸会话清理 / 157KB 描述符解析 / 磁盘清扫 / 后台任务重排）
     // 全部离开主线程：@MainActor 类里的 Task{} 会继承主 actor，必须显式 detached。
     Task.detached(priority: .utility) { await TiebaAppBootstrap.runDeferredWork() }
+  }
+
+  /// 首次启动在启动图淡出后弹出强制阅读确认的免责声明；用户手打同意后再触发系统通知授权弹窗，
+  /// 避免首次打开时系统弹窗与免责声明重叠打架。
+  private func scheduleLaunchDisclaimerIfNeeded() {
+    guard !TiebaInteractionDisclaimer.isAccepted else { return }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+      self?.presentLaunchDisclaimerIfNeeded()
+    }
+  }
+
+  private func presentLaunchDisclaimerIfNeeded() {
+    TiebaInteractionDisclaimer.presentOnLaunchIfNeeded(in: window) {
+      Task.detached(priority: .utility) {
+        await TiebaAppBootstrap.setupNotifications()
+      }
+    }
   }
 
   #if DEBUG
@@ -135,6 +153,7 @@ public final class TiebaAppBootstrap {
       TiebaShareSheet.prewarm()
     }
     TiebaForegroundNotifier.shared.handleDidBecomeActive()
+    presentLaunchDisclaimerIfNeeded()
   }
 
   /// 进后台：触觉引擎销毁省电。
@@ -259,7 +278,9 @@ public final class TiebaAppBootstrap {
     maybeAutoCleanCache()
     scheduleAutoSign()
     await recoverLiveActivities()
-    await setupNotifications()
+    if await MainActor.run(body: { TiebaInteractionDisclaimer.isAccepted }) {
+      await setupNotifications()
+    }
     // 主 actor 只接收必须挂 UI/主 actor 单例的挂载点。
     await MainActor.run {
       TiebaForegroundNotifier.shared.start()

@@ -126,7 +126,22 @@ final class TiebaChatViewController: UIViewController, TiebaNativeScreen {
       self?.syncMessagesManually()
     }
 
-    return [profileItem, syncItem]
+    let disclaimerItem = UIBarButtonItem(
+      image: UIImage(systemName: "exclamationmark.shield"),
+      style: .plain,
+      target: nil,
+      action: nil
+    )
+    disclaimerItem.accessibilityLabel = "发帖、回复与私信免责声明"
+    disclaimerItem.tintColor = TiebaChromeTheme.current.navTint
+    disclaimerItem.primaryAction = UIAction { [weak self] _ in
+      guard let self else { return }
+      TiebaSceneHaptics.fire("press")
+      self.handleDismissInput()
+      TiebaInteractionDisclaimer.presentReadOnly(from: self)
+    }
+
+    return [profileItem, syncItem, disclaimerItem]
   }
 
   // MARK: - 界面搭建
@@ -450,6 +465,14 @@ final class TiebaChatViewController: UIViewController, TiebaNativeScreen {
       TiebaNavigator.shared.navigate(.login)
       return
     }
+    TiebaInteractionDisclaimer.ensureAccepted(from: self) { [weak self] in
+      self?.performSendText()
+    }
+  }
+
+  private func performSendText() {
+    let text = textView.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty else { return }
     TiebaSceneHaptics.fire("press")
     textView.text = ""
     textViewDidChange(textView)
@@ -477,6 +500,12 @@ final class TiebaChatViewController: UIViewController, TiebaNativeScreen {
       TiebaNavigator.shared.navigate(.login)
       return
     }
+    TiebaInteractionDisclaimer.ensureAccepted(from: self) { [weak self] in
+      self?.performPickImages()
+    }
+  }
+
+  private func performPickImages() {
     TiebaSceneHaptics.fire("press")
     handleDismissInput()
     TiebaPhotoPicker.presentMultipleImages(maxCount: 6, from: self) { [weak self] result in
