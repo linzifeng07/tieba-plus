@@ -2,8 +2,8 @@
 import UIKit
 
 final class TiebaSettingsViewController: TiebaFormPageController {
-  /// 本页两行开关的偏好键（行 id 是 /pref/… 路径，回推要显式给行 id）。
-  private static let preferenceKeys = ["hapticFeedback", "autoCheckUpdate"]
+  /// 本页开关行的偏好键（行 id 是 /pref/… 路径，回推要显式给行 id）。
+  private static let preferenceKeys = ["hapticFeedback", "autoCheckUpdate", "threadArchiveEnabled"]
 
   /// 观察者是 non-Sendable，deinit 非隔离：与 TiebaHomeViewController 同款声明。
   private nonisolated(unsafe) var prefToken: NSObjectProtocol?
@@ -27,6 +27,9 @@ final class TiebaSettingsViewController: TiebaFormPageController {
     form.setValue(
       id: "/pref/autoCheckUpdate",
       value: TiebaPreferences.bool("autoCheckUpdate", default: true) ? "1" : "0")
+    form.setValue(
+      id: "/pref/threadArchiveEnabled",
+      value: TiebaThreadArchivePreferences.isEnabled ? "1" : "0")
   }
 
   private func isDefaultTheme(dark: Bool) -> Bool {
@@ -69,6 +72,7 @@ final class TiebaSettingsViewController: TiebaFormPageController {
   override func makeSections(dark: Bool) -> [TiebaFormSection] {
     let hapticFeedback = TiebaPreferences.bool("hapticFeedback", default: true)
     let autoCheckUpdate = TiebaPreferences.bool("autoCheckUpdate", default: true)
+    let threadArchiveEnabled = TiebaThreadArchivePreferences.isEnabled
 
     return [
       TiebaFormSection(
@@ -87,6 +91,10 @@ final class TiebaSettingsViewController: TiebaFormPageController {
           ),
           iconRow("/settings/haptics", "振动设置", "为每个场景单独选择振动强度", "waveform", "#FF9500", dark: dark),
           iconRow("/settings/oksign", "一键签到", "自动签到关注的贴吧", "checkmark.circle", "#34C759", dark: dark),
+          toggleRow(
+            "/pref/threadArchiveEnabled", "贴子存档", "默认关闭；开启后可离线存档贴子与楼中楼，更新时保留被删除的楼层",
+            "archivebox", "#007AFF", on: threadArchiveEnabled, dark: dark
+          ),
         ]
       ),
       TiebaFormSection(
@@ -166,6 +174,9 @@ final class TiebaSettingsViewController: TiebaFormPageController {
       guard write("autoCheckUpdate", bool: value, row: id) else { return }
       // 触觉由行内控件层统一发，页面层不补发（同帧双发手感发糊）。
       TiebaToast.show(value ? "已开启自动检测更新" : "已关闭自动检测更新")
+    case "/pref/threadArchiveEnabled":
+      guard write(TiebaThreadArchivePreferences.enabledKey, bool: value, row: id) else { return }
+      TiebaToast.show(value ? "已开启贴子存档功能" : "已关闭贴子存档功能")
     default:
       break
     }

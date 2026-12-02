@@ -6,7 +6,7 @@ import SwiftProtobuf
 
 // MARK: - 视图模型
 
-enum TiebaThreadContentSegment: Sendable {
+enum TiebaThreadContentSegment: Sendable, Codable {
   case text(String)
   case emoji(String)
   case emoticon(name: String, src: String)
@@ -17,7 +17,7 @@ enum TiebaThreadContentSegment: Sendable {
   case at(uid: String, text: String)
 }
 
-struct TiebaThreadImage: Sendable {
+struct TiebaThreadImage: Sendable, Codable {
   /// 列表显示档（cdn_src，g=0 强制静态压缩）。
   var src = ""
   /// 大图档（big_cdn_src，w=1920 压缩、保留动图字节）：查看器默认档。
@@ -39,7 +39,7 @@ struct TiebaThreadImage: Sendable {
   }
 }
 
-struct TiebaThreadVideo: Sendable {
+struct TiebaThreadVideo: Sendable, Codable {
   var src = ""
   var poster = ""
   var width = 280.0
@@ -50,7 +50,7 @@ struct TiebaThreadVideo: Sendable {
   }
 }
 
-struct TiebaThreadSubPost: Sendable {
+struct TiebaThreadSubPost: Sendable, Codable {
   var id = ""
   var authorId = ""
   var authorName = ""
@@ -59,13 +59,15 @@ struct TiebaThreadSubPost: Sendable {
   var authorLevel = 0
   var content: [TiebaThreadContentSegment] = []
   var createTimeMs = 0.0
+  /// 本地存档保留的已删除楼中楼标记（在线实时帖子恒为 false）。
+  var isArchivedDeleted = false
 
   var displayName: String {
     authorNameShow.isEmpty ? authorName : authorNameShow
   }
 }
 
-struct TiebaThreadPost: Sendable {
+struct TiebaThreadPost: Sendable, Codable {
   var id = ""
   var floor = 0
   var authorId = ""
@@ -82,6 +84,8 @@ struct TiebaThreadPost: Sendable {
   var subPostNum = 0
   var agreeNum = 0
   var isAgree = false
+  /// 本地存档保留的已删除楼层/楼中楼标记（在线实时帖子恒为 false）。
+  var isArchivedDeleted = false
 
   var displayName: String {
     authorNameShow.isEmpty ? authorName : authorNameShow
@@ -107,14 +111,14 @@ struct TiebaThreadPost: Sendable {
   }
 }
 
-struct TiebaThreadPollOption: Sendable, Equatable {
+struct TiebaThreadPollOption: Sendable, Equatable, Codable {
   var id: Int32 = 0
   var text = ""
   var num: Int64 = 0
   var image = ""
 }
 
-struct TiebaThreadPoll: Sendable, Equatable {
+struct TiebaThreadPoll: Sendable, Equatable, Codable {
   var title = ""
   var isMulti = false
   var isPolled = false
@@ -133,7 +137,7 @@ struct TiebaThreadPoll: Sendable, Equatable {
   }
 }
 
-struct TiebaThreadInfo: Sendable {
+struct TiebaThreadInfo: Sendable, Codable {
   var id = ""
   var title = ""
   var forumId = ""

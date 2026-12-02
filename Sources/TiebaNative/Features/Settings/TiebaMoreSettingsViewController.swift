@@ -265,6 +265,7 @@ final class TiebaMoreSettingsViewController: TiebaFormPageController {
         database: TiebaSQLite.mainDatabase,
         sql: "DELETE FROM search_history; DELETE FROM visit_history;"
       )
+      try TiebaThreadArchiveStore.shared.clearAll()
       // 凭据删除不读 KV（走查 D13-1）：上面的 KV 全清已把 account_list 删掉，
       // 旧实现靠它枚举每账号凭据，恒枚举为空 ⇒ Keychain 残留。现在按 Keychain 自己的
       // account 名枚举，两行的先后顺序不再影响结果。

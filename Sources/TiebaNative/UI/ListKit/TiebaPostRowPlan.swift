@@ -62,6 +62,8 @@ struct TiebaPostRowPlan {
   var floorFrame: CGRect?
   /// 高赞回复标记（非楼主、agreeNum 达到阅读权重阈值时出现）。
   var hotFrame: CGRect?
+  /// 本地存档保留的已删除标记（仅离线存档页里已被原帖删除的楼层/楼中楼显示）。
+  var deletedFrame: CGRect?
   var metaFrame: CGRect = .zero
   var menuFrame: CGRect = .zero
   var likeFrame: CGRect = .zero
@@ -326,6 +328,16 @@ struct TiebaPostRowPlan {
         max(18, ceil(font.lineHeight) + 6)
       ))
     }
+    if inputs.post.isArchivedDeleted {
+      let font = TiebaPostRowLayout.lzFont
+      let text = "已删除"
+      badgeSpecs.append((
+        "deleted",
+        text,
+        min(TiebaSimpleText.singleLineWidth(text, font: font) + 12, maxBadgeWidth),
+        max(18, ceil(font.lineHeight) + 6)
+      ))
+    }
 
     let inlineBadgeRight = actionsRight - (stackedActions ? 0 : actionsWidth) - 4
     let inlineBadgeStart = nameFrame.maxX + badgeGap
@@ -349,6 +361,7 @@ struct TiebaPostRowPlan {
         case "lz": lzFrame = frame
         case "hot": hotFrame = frame
         case "floor": floorFrame = frame
+        case "deleted": deletedFrame = frame
         default: break
         }
         badgeBottom = max(badgeBottom, frame.maxY)
@@ -373,6 +386,7 @@ struct TiebaPostRowPlan {
         case "lz": lzFrame = frame
         case "hot": hotFrame = frame
         case "floor": floorFrame = frame
+        case "deleted": deletedFrame = frame
         default: break
         }
         rowHeight = max(rowHeight, spec.height)

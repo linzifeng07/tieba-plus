@@ -15,7 +15,7 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
   /// 帖子首包落地后回传所属吧名与吧 ID（供动态页分栏右侧顶栏胶囊同步）。
   var onForumInfoResolved: ((_ forumName: String, _ forumId: String) -> Void)?
 
-  private let threadId: String
+  let threadId: String
   /// 进帖定位锚点（回复 pid）。带锚点取页失败时会清空重试一次（见 reload），
   /// 所以是 var。
   private var postId: String?
@@ -47,6 +47,8 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
   private var totalPages = 0
   var recordedVisit = false
   private var moreSignalToken: UUID?
+  private nonisolated(unsafe) var archivePrefToken: NSObjectProtocol?
+  private nonisolated(unsafe) var archiveStoreToken: NSObjectProtocol?
   /// 长帖保留上限（原 MAX_POSTS）：头楼保留，其余丢弃最早追加的尾部之外的头。
   private static let maxPosts = 400
   /// 上一轮 publish 的模型 + 行指纹（键 = post id）：行内容未变的行直接复用
@@ -99,6 +101,8 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
     if let moreSignalToken {
       Task { @MainActor in TiebaThreadMoreSignal.shared.remove(moreSignalToken) }
     }
+    if let archivePrefToken { NotificationCenter.default.removeObserver(archivePrefToken) }
+    if let archiveStoreToken { NotificationCenter.default.removeObserver(archiveStoreToken) }
   }
 
   // MARK: - 生命周期
@@ -144,6 +148,24 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
       guard let self, threadId.isEmpty || threadId == self.threadId else { return }
       // sheet 在自身 viewDidDisappear（收起转场结束）后才会发动作，这里直接执行。
       self.handleMoreAction(action)
+    }
+    archivePrefToken = TiebaPreferenceChange.observe(key: TiebaThreadArchivePreferences.enabledKey) { [weak self] in
+      self?.cachedForumBarSignature = nil
+      self?.tiebaRouteHost?.syncNativeScreenChrome()
+    }
+    archiveStoreToken = NotificationCenter.default.addObserver(
+      forName: TiebaThreadArchiveStore.didChangeNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] note in
+      let changedId = note.userInfo?["threadId"] as? String
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        if changedId == nil || changedId == self.threadId {
+          self.cachedForumBarSignature = nil
+          self.tiebaRouteHost?.syncNativeScreenChrome()
+        }
+      }
     }
     showShortcut = TiebaPreferenceSnapshot.bool("showShortcutInThread", default: true)
     floatingBar.isHidden = !showShortcut
@@ -596,7 +618,7 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
         images += "|\(img.src)|\(img.bigSrc)|\(img.originSrc)|\(img.width)|\(img.height)"
       }
     }
-    return "\(post.id)|\(post.floor)|\(post.authorId)|\(post.authorName)|\(post.authorNameShow)|\(post.authorPortrait)|\(post.authorLevel)|\(post.authorLevelName)|\(post.ipLocation)|\(post.createTimeMs)|\(post.agreeNum)|\(post.isAgree)|\(post.subPostNum)|\(post.content.count)|\(images)|\(post.plainText)"
+    return "\(post.id)|\(post.floor)|\(post.authorId)|\(post.authorName)|\(post.authorNameShow)|\(post.authorPortrait)|\(post.authorLevel)|\(post.authorLevelName)|\(post.ipLocation)|\(post.createTimeMs)|\(post.agreeNum)|\(post.isAgree)|\(post.subPostNum)|\(post.isArchivedDeleted)|\(post.content.count)|\(images)|\(post.plainText)"
   }
 
   private func toolbarModel() -> TiebaPostToolbarModel {
@@ -711,6 +733,10 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
       share(post: nil)
     case .copyLink:
       copyLink(postId: nil)
+    case .archiveOrUpdate:
+      archiveOrUpdateCurrentThread()
+    case .openArchive:
+      TiebaNavigator.shared.navigate(.threadArchive(id: threadId))
     case .delete:
       confirmDeleteThread()
     }

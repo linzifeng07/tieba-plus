@@ -36,7 +36,7 @@ enum TiebaPostRowIdentity {
     for image in post.images {
       images += "|\(image.src)|\(image.bigSrc)|\(image.originSrc)|\(image.width)|\(image.height)"
     }
-    return "\(post.id)|\(post.floor)|\(post.authorId)|\(post.displayName)|\(post.agreeNum)|\(post.isAgree)|\(post.subPostNum)|\(post.plainText)|\(images)"
+    return "\(post.id)|\(post.floor)|\(post.authorId)|\(post.displayName)|\(post.agreeNum)|\(post.isAgree)|\(post.subPostNum)|\(post.isArchivedDeleted)|\(post.plainText)|\(images)"
   }
 }
 
@@ -52,6 +52,8 @@ final class TiebaPostRowModel: @unchecked Sendable {
   let isMain: Bool
   let isLz: Bool
   let canDelete: Bool
+  /// 是否允许轻点评论正文直接调起回复（离线存档只读页设为 false）。
+  let allowsTapToReply: Bool
   let threadAuthorId: String
   private(set) var toolbar: TiebaPostToolbarModel?
 
@@ -165,7 +167,12 @@ final class TiebaPostRowModel: @unchecked Sendable {
         isSubPost: true
       ).build.attributed
       return TiebaPostRowText.subPostLine(
-        name: $0.displayName, content: content, palette: palette, scale: subScale)
+        name: $0.displayName,
+        content: content,
+        palette: palette,
+        scale: subScale,
+        isDeleted: $0.isArchivedDeleted
+      )
     }
   }
 
@@ -187,7 +194,8 @@ final class TiebaPostRowModel: @unchecked Sendable {
       containerWidth: containerWidth,
       title: sourceTitle,
       heroThreadId: heroThreadId,
-      poll: poll
+      poll: poll,
+      allowsTapToReply: allowsTapToReply
     )
   }
 
@@ -206,7 +214,8 @@ final class TiebaPostRowModel: @unchecked Sendable {
     containerWidth: CGFloat,
     title: String = "",
     heroThreadId: String? = nil,
-    poll: TiebaThreadPoll? = nil
+    poll: TiebaThreadPoll? = nil,
+    allowsTapToReply: Bool = true
   ) {
     self.pageKey = pageKey
     self.index = index
@@ -215,6 +224,7 @@ final class TiebaPostRowModel: @unchecked Sendable {
     self.sourceTitle = title
     self.isLz = !post.authorId.isEmpty && post.authorId == threadAuthorId
     self.canDelete = canDelete
+    self.allowsTapToReply = allowsTapToReply
     self.threadAuthorId = threadAuthorId
     self.toolbar = toolbar
     self.preferences = preferences
@@ -256,7 +266,12 @@ final class TiebaPostRowModel: @unchecked Sendable {
     let subScale = Double(preferences.fontScaleClamped)
     self.cachedSubTexts = zip(post.subPosts, subPostBuilds).map { sub, build in
       TiebaPostRowText.subPostLine(
-        name: sub.displayName, content: build.attributed, palette: palette, scale: subScale)
+        name: sub.displayName,
+        content: build.attributed,
+        palette: palette,
+        scale: subScale,
+        isDeleted: sub.isArchivedDeleted
+      )
     }
     self.avatarURL = TiebaSimpleRowParser.avatarURL(post.authorPortrait)
     self.nameText = post.displayName.isEmpty ? "吧友" : post.displayName
@@ -337,7 +352,8 @@ final class TiebaPostRowModel: @unchecked Sendable {
       containerWidth: model.containerWidth,
       title: model.titleText?.string ?? "",
       heroThreadId: model.heroThreadId,
-      poll: model.poll
+      poll: model.poll,
+      allowsTapToReply: model.allowsTapToReply
     )
   }
 

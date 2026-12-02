@@ -14,6 +14,8 @@ final class TiebaThreadMoreSignal {
     case jump
     case share
     case copyLink
+    case archiveOrUpdate
+    case openArchive
     case delete
   }
 

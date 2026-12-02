@@ -93,6 +93,50 @@ final class TiebaThreadMoreViewController: UIViewController {
       TiebaFormSection(title: "排序", rows: sortRows),
       TiebaFormSection(title: "分享", rows: actions),
     ]
+    if TiebaThreadArchivePreferences.isEnabled {
+      let existingArchive = TiebaThreadArchiveStore.shared.summary(threadId: threadId)
+      var archiveRows: [TiebaFormRow] = []
+      if let summary = existingArchive {
+        let countText = summary.subpostCount > 0
+          ? "已存 \(summary.floorCount) 楼 · \(summary.subpostCount) 条楼中楼"
+          : "已存 \(summary.floorCount) 楼"
+        archiveRows.append(
+          TiebaFormRow(
+            id: "archiveOrUpdate",
+            kind: .link,
+            title: "更新贴子存档",
+            subtitle: countText + "（同步楼中楼，保留被删楼）",
+            icon: "arrow.triangle.2.circlepath",
+            iconTint: TiebaFormColor.resolve("#007AFF")
+          )
+        )
+        let deletedHint = summary.totalDeletedCount > 0
+          ? "保留 \(summary.totalDeletedCount) 条已删记录"
+          : "离线阅读已存档内容"
+        archiveRows.append(
+          TiebaFormRow(
+            id: "openArchive",
+            kind: .link,
+            title: "查看离线存档",
+            subtitle: deletedHint,
+            icon: "archivebox.fill",
+            iconTint: TiebaFormColor.resolve("#34C759")
+          )
+        )
+      } else {
+        archiveRows.append(
+          TiebaFormRow(
+            id: "archiveOrUpdate",
+            kind: .link,
+            title: "存档本帖",
+            subtitle: "保存全帖与楼中楼，后续更新保留被删楼层",
+            icon: "archivebox",
+            iconTint: TiebaFormColor.resolve("#007AFF")
+          )
+        )
+      }
+      result.append(TiebaFormSection(title: "存档", rows: archiveRows))
+    }
     if canDelete {
       result.append(
         TiebaFormSection(
@@ -129,6 +173,8 @@ final class TiebaThreadMoreViewController: UIViewController {
     case "jump": pendingAction = .jump
     case "share": pendingAction = .share
     case "copyLink": pendingAction = .copyLink
+    case "archiveOrUpdate": pendingAction = .archiveOrUpdate
+    case "openArchive": pendingAction = .openArchive
     case "delete": pendingAction = .delete
     default: break
     }
