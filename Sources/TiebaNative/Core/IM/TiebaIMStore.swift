@@ -410,6 +410,13 @@ final class TiebaIMStore: Sendable {
     }, fallback: ())
   }
 
+  /// 清空所有本地缓存的 `priv_gid`（用于升级迁移，清除旧版共享 CUID 可能缓存的错误会话组 ID；保留本地消息记录）。
+  func clearAllPrivGids() {
+    withDatabase({ db in
+      _ = sqlite3_exec(db, "UPDATE dm_account_state SET priv_gid = 0;", nil, nil, nil)
+    }, fallback: ())
+  }
+
   /// 生成下一条发送消息的 `recordId`（对齐 aiotieba `MsgIDManager.get_local_msg_id`：
   /// `max(lastLocalRecordId, pulledMsgId * 100) + 1`）。
   func nextRecordId(ownerUid: String, peerUid: Int64) -> Int64 {

@@ -194,7 +194,7 @@ final class TiebaBackgroundSnapshot: Sendable {
     let snapshot = state.withLock { $0 }
     let now = Int(Date().timeIntervalSince1970 * 1000)
     let eventDay = Self.eventDayFormatter.string(from: Date())
-    let id = snapshot.clientId.isEmpty ? "00000000-0000-4000-8000-000000000000" : snapshot.clientId
+    let id = snapshot.clientId.isEmpty ? TiebaForumAPI.clientIdValue() : snapshot.clientId
     var params = [
       "BDUSS": snapshot.bduss,
       "_client_id": id,

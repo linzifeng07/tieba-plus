@@ -620,6 +620,7 @@ enum TiebaForumAPI {
       return stored
     }
     let generated = "wappc_\(Int(Date().timeIntervalSince1970 * 1000))_\(String(UInt32.random(in: 0...UInt32.max), radix: 16))"
+    try? TiebaKvStore.shared.set(key: "@tiebalite:cuid", value: generated)
     cachedCuid = generated
     return generated
   }
