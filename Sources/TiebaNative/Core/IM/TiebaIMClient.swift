@@ -2,8 +2,10 @@
 // Sec-WebSocket-Extensions=im_version=2.3）。
 // 覆盖：CMD 1001 RSA+AES 握手、CMD 202003 增量拉取、CMD 202006 实时推送、
 // CMD 205001 发送文本/表情(msgType=1)与图片(msgType=2)、CMD 205006 上报已读。
+import CommonCrypto
 import Foundation
 import Network
+import Security
 import SwiftProtobuf
 import UIKit
 import os
@@ -24,6 +26,7 @@ enum TiebaIMClientError: LocalizedError, Sendable {
   case connectionFailed(String)
   case disconnected
   case timeout
+  case identityMismatch
   case serverError(code: Int32, message: String)
   case blocked(code: Int32, message: String)
   case invalidResponse
@@ -36,13 +39,21 @@ enum TiebaIMClientError: LocalizedError, Sendable {
     case .connectionFailed(let detail): return "私信连接失败：\(detail)"
     case .disconnected: return "私信连接已断开，请重试"
     case .timeout: return "私信请求超时，请检查网络后重试"
+    case .identityMismatch: return "私信会话身份校验异常，已自动断开并阻止操作，请重试或重新登录"
     case .serverError(let code, let message):
       return message.isEmpty ? "私信服务返回错误（\(code)）" : message
     case .blocked(let code, let message):
-      return message.isEmpty ? "对方或系统限制了私信发送（\(code)）" : message
+      return message.isEmpty ? "发送受限（错误码 \(code)），请勿频繁重试" : "\(message)（\(code)）"
     case .invalidResponse: return "私信服务端响应解析失败"
     }
   }
+}
+
+private struct TiebaIMDeviceIdentity: Sendable {
+  let imCuid: String
+  let fullCuid: String
+  let androidId: String
+  let clientId: String
 }
 
 // MARK: - 底层 WebSocket 传输与协议 Actor
@@ -72,7 +83,12 @@ private actor TiebaIMSocketActor {
   private var connectingTask: Task<Void, Error>?
   private var isSyncing = false
 
+  private static let imCuidMigrationKey = "@tiebalite:im_cuid_v2_migrated"
+
   private var connectedBduss = ""
+  private var connectedCuid = ""
+  private var verifiedHandshake = false
+  private var didMigrateStalePrivGids = false
   private var myUid: Int64 = 0
   private var privGid: Int64 = 0
   private var serverLastMsgId: Int64 = 0
@@ -99,8 +115,120 @@ private actor TiebaIMSocketActor {
   }
 
   func isConnectedForCurrentAccount() -> Bool {
-    let bduss = TiebaBackgroundSnapshot.shared.bduss
-    return connection != nil && aesKey != nil && !bduss.isEmpty && bduss == connectedBduss
+    let snapshot = TiebaBackgroundSnapshot.shared
+    let bduss = snapshot.bduss
+    let expectedUid = Int64(snapshot.uid) ?? 0
+    guard connection != nil,
+      aesKey != nil,
+      verifiedHandshake,
+      !bduss.isEmpty,
+      bduss == connectedBduss,
+      !connectedCuid.isEmpty,
+      !connectedCuid.hasPrefix("-|"),
+      myUid > 0
+    else { return false }
+    if expectedUid > 0 && myUid != expectedUid { return false }
+    return true
+  }
+
+  private func migrateStalePrivGidsIfNeeded() {
+    guard !didMigrateStalePrivGids else { return }
+    didMigrateStalePrivGids = true
+    let kvFlag = TiebaKvStore.shared.get(key: Self.imCuidMigrationKey)
+    let udFlag = UserDefaults.standard.string(forKey: Self.imCuidMigrationKey)
+    if kvFlag == "1" || udFlag == "1" { return }
+    TiebaIMStore.shared.clearAllPrivGids()
+    try? TiebaKvStore.shared.set(key: Self.imCuidMigrationKey, value: "1")
+    UserDefaults.standard.set("1", forKey: Self.imCuidMigrationKey)
+  }
+
+  private func resolveDeviceIdentity(for snapshot: TiebaBackgroundSnapshot) -> TiebaIMDeviceIdentity {
+    let scopeKey: String
+    if !snapshot.uid.isEmpty {
+      scopeKey = "uid_\(snapshot.uid)"
+    } else {
+      scopeKey = "bd_\(Self.sha256HexPrefix(snapshot.bduss, length: 16))"
+    }
+
+    let uuidKey = "@tiebalite:im_uuid_\(scopeKey)"
+    let androidIdKey = "@tiebalite:im_android_id_\(scopeKey)"
+    let clientIdKey = "@tiebalite:im_client_id_\(scopeKey)"
+
+    let uuid = Self.loadOrCreateIdentityValue(key: uuidKey) {
+      UUID().uuidString.lowercased()
+    }
+    let androidId = Self.loadOrCreateIdentityValue(key: androidIdKey) {
+      Self.randomHexString(byteCount: 8)
+    }
+    let clientId = Self.loadOrCreateIdentityValue(key: clientIdKey) {
+      let ms = Int64(Date().timeIntervalSince1970 * 1000)
+      let suffix = Int.random(in: 100...999)
+      return "wappc_\(ms)_\(suffix)"
+    }
+
+    let imCuid = "baidutiebaapp\(uuid)"
+    return TiebaIMDeviceIdentity(
+      imCuid: imCuid,
+      fullCuid: "\(imCuid)|com.baidu.tieba\(Self.clientVersion)",
+      androidId: androidId,
+      clientId: clientId
+    )
+  }
+
+  private static func loadOrCreateIdentityValue(key: String, generator: () -> String) -> String {
+    if let stored = TiebaKvStore.shared.get(key: key), !stored.isEmpty, stored != "-" {
+      return stored
+    }
+    if let ud = UserDefaults.standard.string(forKey: key), !ud.isEmpty, ud != "-" {
+      try? TiebaKvStore.shared.set(key: key, value: ud)
+      return ud
+    }
+    let generated = generator()
+    try? TiebaKvStore.shared.set(key: key, value: generated)
+    UserDefaults.standard.set(generated, forKey: key)
+    return generated
+  }
+
+  private static func randomHexString(byteCount: Int) -> String {
+    var bytes = [UInt8](repeating: 0, count: byteCount)
+    let status = SecRandomCopyBytes(kSecRandomDefault, byteCount, &bytes)
+    if status != errSecSuccess {
+      for i in 0..<byteCount {
+        bytes[i] = UInt8.random(in: 0...255)
+      }
+    }
+    return bytes.map { String(format: "%02x", $0) }.joined()
+  }
+
+  private static func sha256HexPrefix(_ input: String, length: Int) -> String {
+    let data = Data(input.utf8)
+    var digest = [UInt8](repeating: 0, count: Int(CC_SHA256_DIGEST_LENGTH))
+    data.withUnsafeBytes { raw in
+      _ = CC_SHA256(raw.baseAddress, CC_LONG(data.count), &digest)
+    }
+    let hex = digest.map { String(format: "%02x", $0) }.joined()
+    return String(hex.prefix(length))
+  }
+
+  private static func buildDeviceJSON(identity: TiebaIMDeviceIdentity) -> String {
+    let nowMs = String(Int64(Date().timeIntervalSince1970 * 1000))
+    let payload: [String: String] = [
+      "_client_id": identity.clientId,
+      "_client_type": "2",
+      "_client_version": Self.clientVersion,
+      "_msg_status": "1",
+      "android_id": identity.androidId,
+      "cuid": identity.imCuid,
+      "cuid_galaxy2": identity.imCuid,
+      "cuid_gid": "",
+      "timestamp": nowMs,
+    ]
+    if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys, .withoutEscapingSlashes]),
+      let json = String(data: data, encoding: .utf8)
+    {
+      return json
+    }
+    return "{\"_client_id\":\"\(identity.clientId)\",\"_client_type\":\"2\",\"_client_version\":\"\(Self.clientVersion)\",\"_msg_status\":\"1\",\"android_id\":\"\(identity.androidId)\",\"cuid\":\"\(identity.imCuid)\",\"cuid_galaxy2\":\"\(identity.imCuid)\",\"cuid_gid\":\"\",\"timestamp\":\"\(nowMs)\"}"
   }
 
   func disconnect() {
@@ -129,7 +257,13 @@ private actor TiebaIMSocketActor {
   }
 
   private func performConnectAndHandshake(snapshot: TiebaBackgroundSnapshot) async throws {
+    migrateStalePrivGidsIfNeeded()
     tearDownConnection(notifyState: .connecting)
+
+    let identity = resolveDeviceIdentity(for: snapshot)
+    guard !identity.imCuid.isEmpty, identity.imCuid != "-", !identity.fullCuid.hasPrefix("-|") else {
+      throw TiebaIMClientError.connectionFailed("无效的私信设备标识")
+    }
 
     let wsSecKey = try TiebaIMCrypto.generateSecretKey()
     let derivedAESKey = try TiebaIMCrypto.deriveAESKey(from: wsSecKey)
@@ -155,21 +289,23 @@ private actor TiebaIMSocketActor {
     connection = conn
     aesKey = derivedAESKey
     connectedBduss = snapshot.bduss
+    connectedCuid = identity.fullCuid
 
     do {
       try await openConnection(conn, generation: gen)
       startReceiveLoop(conn, generation: gen)
 
-      // CMD 1001 握手鉴权（不压缩、不加密，仅 RSA 加密 secretKey）
+      // CMD 1001 握手鉴权（不压缩、不加密，仅 RSA 加密 secretKey）。
+      // 严禁使用共享占位 CUID（如 "-|com.baidu.tieba..."），否则百度 IM 网关会按 CUID 串号！
       var dataReq = TiebaIM_UpdateClientInfoReqIdl.DataReq()
       dataReq.bduss = snapshot.bduss
-      dataReq.device = "{\"_client_type\":\"2\",\"_client_version\":\"\(Self.clientVersion)\"}"
+      dataReq.device = Self.buildDeviceJSON(identity: identity)
       dataReq.secretKey = rsaSecret
       if !snapshot.stoken.isEmpty {
         dataReq.stoken = snapshot.stoken
       }
       var req = TiebaIM_UpdateClientInfoReqIdl()
-      req.cuid = "-|com.baidu.tieba\(Self.clientVersion)"
+      req.cuid = identity.fullCuid
       req.data = dataReq
 
       let resBytes = try await sendRequest(
@@ -186,22 +322,34 @@ private actor TiebaIMSocketActor {
       guard let dataRes = res.data else {
         throw TiebaIMClientError.invalidResponse
       }
-      let resolvedUid = dataRes.userInfo?.userId ?? Int64(snapshot.uid) ?? 0
-      if resolvedUid <= 0 || (dataRes.isUserAvailable != 0 && dataRes.isUserAvailable != resolvedUid) {
+      let serverUid = dataRes.userInfo?.userId ?? 0
+      let expectedUid = Int64(snapshot.uid) ?? 0
+      guard serverUid > 0 else {
         throw TiebaIMClientError.serverError(code: -1, message: "登录态已失效，请重新登录")
       }
-      myUid = resolvedUid
+      if dataRes.isUserAvailable != 0 && dataRes.isUserAvailable != serverUid {
+        throw TiebaIMClientError.serverError(code: -1, message: "登录态已失效，请重新登录")
+      }
+      if expectedUid > 0 && serverUid != expectedUid {
+        imLog.error("IM handshake UID mismatch expected=\(expectedUid, privacy: .public) server=\(serverUid, privacy: .public)")
+        throw TiebaIMClientError.identityMismatch
+      }
+      guard TiebaBackgroundSnapshot.shared.bduss == snapshot.bduss else {
+        throw TiebaIMClientError.disconnected
+      }
+      myUid = serverUid
+      verifiedHandshake = true
 
       if let privGroup = dataRes.groupInfo.first(where: { $0.groupType == Self.privateGroupType }) {
         privGid = privGroup.groupId
         serverLastMsgId = privGroup.lastMsgId
         TiebaIMStore.shared.saveAccountCursor(
-          ownerUid: String(resolvedUid),
+          ownerUid: String(serverUid),
           privGid: privGroup.groupId,
           lastPulledMsgId: 0
         )
       } else {
-        let saved = TiebaIMStore.shared.accountCursor(ownerUid: String(resolvedUid))
+        let saved = TiebaIMStore.shared.accountCursor(ownerUid: String(serverUid))
         privGid = saved.privGid
       }
       if let interval = dataRes.heartbeatInterval.first, interval > 0 {
@@ -212,7 +360,7 @@ private actor TiebaIMSocketActor {
 
       startHeartbeatLoop(generation: gen)
       onStateChange(.connected)
-      imLog.notice("IM connected uid=\(resolvedUid, privacy: .public) privGid=\(self.privGid, privacy: .public)")
+      imLog.notice("IM connected uid=\(serverUid, privacy: .public) privGid=\(self.privGid, privacy: .public)")
     } catch {
       tearDownConnection(notifyState: .failed(error.localizedDescription))
       throw error
@@ -363,6 +511,11 @@ private actor TiebaIMSocketActor {
     }
     aesKey = nil
     connectedBduss = ""
+    connectedCuid = ""
+    myUid = 0
+    privGid = 0
+    serverLastMsgId = 0
+    verifiedHandshake = false
     let waiters = pending
     pending.removeAll()
     for (_, cont) in waiters {
@@ -422,12 +575,17 @@ private actor TiebaIMSocketActor {
   /// 拉取私信列表（CMD 202003）。返回是否有新消息落库。
   func syncMessages(activeChatPeerUid: Int64?) async throws -> Bool {
     try await ensureConnected()
+    guard isConnectedForCurrentAccount(), myUid > 0 else {
+      tearDownConnection(notifyState: .disconnected)
+      throw TiebaIMClientError.identityMismatch
+    }
     guard !isSyncing else { return false }
     isSyncing = true
     defer { isSyncing = false }
 
-    let ownerUid = currentOwnerUid()
-    guard !ownerUid.isEmpty else { return false }
+    let verifiedUid = myUid
+    let verifiedCuid = connectedCuid
+    let ownerUid = String(verifiedUid)
     let savedCursor = TiebaIMStore.shared.accountCursor(ownerUid: ownerUid)
     if privGid == 0, savedCursor.privGid > 0 {
       privGid = savedCursor.privGid
@@ -451,7 +609,7 @@ private actor TiebaIMSocketActor {
       dataReq.gettype = "1"
 
       var req = TiebaIM_GetGroupMsgReqIdl()
-      req.cuid = "-|com.baidu.tieba\(Self.clientVersion)"
+      req.cuid = verifiedCuid
       req.data = dataReq
 
       let resBytes = try await sendRequest(
@@ -505,7 +663,7 @@ private actor TiebaIMSocketActor {
         if msg.msgType == 22 {
           if let readMsgId = TiebaIMContentParser.parseReadReceipt(msg.content) {
             let fromUid = msg.userId != 0 ? msg.userId : (msg.userInfo?.userId ?? 0)
-            if fromUid > 0, fromUid != myUid {
+            if fromUid > 0, fromUid != verifiedUid {
               TiebaIMStore.shared.updatePeerReadReceipt(ownerUid: ownerUid, peerUid: fromUid, readMsgId: readMsgId)
               totalChanged = true
             }
@@ -514,11 +672,15 @@ private actor TiebaIMSocketActor {
         }
 
         let senderUid = msg.userId != 0 ? msg.userId : (msg.userInfo?.userId ?? 0)
-        let isOutgoing = (senderUid == myUid && myUid > 0)
+        let targetUid = msg.toUid != 0 ? msg.toUid : (msg.toUserInfo?.userId ?? 0)
+        if senderUid != verifiedUid && targetUid != 0 && targetUid != verifiedUid {
+          continue
+        }
+        let isOutgoing = (senderUid == verifiedUid && verifiedUid > 0)
         let peerUid: Int64
         let peerInfo: TiebaIM_UserInfo?
         if isOutgoing {
-          peerUid = msg.toUid != 0 ? msg.toUid : (msg.toUserInfo?.userId ?? 0)
+          peerUid = targetUid
           peerInfo = msg.toUserInfo
         } else {
           peerUid = senderUid
@@ -586,6 +748,11 @@ private actor TiebaIMSocketActor {
     recordId: Int64
   ) async throws -> (msgId: Int64, groupId: Int64, recordId: Int64) {
     try await ensureConnected()
+    guard isConnectedForCurrentAccount(), myUid > 0 else {
+      tearDownConnection(notifyState: .disconnected)
+      throw TiebaIMClientError.identityMismatch
+    }
+    let verifiedUid = myUid
 
     var dataReq = TiebaIM_CommitPersonalMsgReqIdl.DataReq()
     if privGid > 0 { dataReq.groupId = privGid }
@@ -614,10 +781,16 @@ private actor TiebaIMSocketActor {
     if let block = dataRes.blockInfo, block.blockErrno != 0 {
       throw TiebaIMClientError.blocked(code: block.blockErrno, message: block.blockErrmsg)
     }
-    if dataRes.groupId > 0 && dataRes.toUserType == 0 {
+    guard dataRes.msgId > 0 else {
+      throw TiebaIMClientError.serverError(code: -3, message: "私信发送未成功，请勿频繁重试")
+    }
+    if dataRes.toUid > 0 && dataRes.toUid != toUid {
+      throw TiebaIMClientError.invalidResponse
+    }
+    if dataRes.groupId > 0 && dataRes.toUserType == 0 && verifiedHandshake && myUid == verifiedUid {
       privGid = dataRes.groupId
       TiebaIMStore.shared.saveAccountCursor(
-        ownerUid: currentOwnerUid(),
+        ownerUid: String(verifiedUid),
         privGid: dataRes.groupId,
         lastPulledMsgId: 0
       )
@@ -634,7 +807,7 @@ private actor TiebaIMSocketActor {
     guard peerUid > 0, msgId > 0 else { return }
     do {
       try await ensureConnected()
-      guard privGid > 0 else { return }
+      guard isConnectedForCurrentAccount(), privGid > 0 else { return }
       var dataReq = TiebaIM_CommitReceivedPmsgReqIdl.DataReq()
       dataReq.groupId = privGid
       dataReq.toUid = peerUid
