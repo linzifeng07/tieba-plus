@@ -151,6 +151,8 @@ final class TiebaSignService {
         if official {
           // 官方 msign 原来一次提交全部吧：服务端一次返回，进度只能"从准备中直接跳
           // 完成"（用户实证"没有实时同步进度"）。按每批 5 个切块，每批回来就推进度。
+          // 某批次报错（如包含被封禁的吧或网络波动）不中止整轮：记录后继续下一批，
+          // 未签上的吧落入下方逐吧签到兜底并按失败跳过策略处理。
           let chunkSize = 5
           var handled = Set<String>()
           var offset = 0
@@ -165,14 +167,21 @@ final class TiebaSignService {
               activityId: activityId, total: targets.count,
               success: success, fail: fail, exp: exp, name: chunk.first?.forumName ?? ""
             )
-            let outcomes = try await signBatch(chunk)
-            for item in outcomes {
-              handled.insert(item.forumId)
-              if item.signed { success += 1; exp += item.exp; signedIds.append(item.forumId) }
-              else { fail += 1 }
-              if let index = progressItems.firstIndex(where: { $0.forumId == item.forumId }) {
-                progressItems[index].status = item.signed ? "success" : "failed"
-                progressItems[index].exp = item.exp
+            if let outcomes = try? await signBatch(chunk) {
+              for item in outcomes where item.signed {
+                handled.insert(item.forumId)
+                success += 1
+                exp += item.exp
+                signedIds.append(item.forumId)
+                if let index = progressItems.firstIndex(where: { $0.forumId == item.forumId }) {
+                  progressItems[index].status = "success"
+                  progressItems[index].exp = item.exp
+                }
+              }
+            }
+            for forum in chunk where !handled.contains(forum.forumId) {
+              if let index = progressItems.firstIndex(where: { $0.forumId == forum.forumId }) {
+                progressItems[index].status = "pending"
               }
             }
             progressSuccess = success
@@ -187,7 +196,7 @@ final class TiebaSignService {
           }
           remaining = targets.filter { !handled.contains($0.forumId) }
         }
-        let failAutoStop = TiebaPreferenceSnapshot.bool("failAutoStop", default: true)
+        let failAutoStop = TiebaPreferenceSnapshot.bool("failAutoStop", default: false)
         let slow = TiebaPreferenceSnapshot.bool("slowSignMode", default: false)
         for (index, forum) in remaining.enumerated() {
           if cancelRequested { break }

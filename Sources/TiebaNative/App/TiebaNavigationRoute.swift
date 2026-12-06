@@ -236,6 +236,7 @@ public enum TiebaRouteTable {
       let threadAuthorId = params["threadAuthorId"] ?? ""
       let forumName = params["forumName"] ?? ""
       let threadTitle = params["threadTitle"] ?? ""
+      let subPostId = params["subPostId"].flatMap { $0.isEmpty ? nil : $0 }
       return .subposts(
         threadId: threadId,
         postId: postId,
@@ -243,7 +244,8 @@ public enum TiebaRouteTable {
         floor: floor,
         threadAuthorId: threadAuthorId,
         forumName: forumName,
-        threadTitle: threadTitle
+        threadTitle: threadTitle,
+        subPostId: subPostId
       )
     case "thread/[id]/more":
       return .threadMore(

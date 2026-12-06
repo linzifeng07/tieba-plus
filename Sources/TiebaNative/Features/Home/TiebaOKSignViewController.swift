@@ -255,8 +255,8 @@ final class TiebaOKSignViewController: UIViewController {
           id: "failAutoStop",
           kind: .toggle,
           title: "失败自动停止",
-          subtitle: "遇到签到失败时立即停止",
-          value: TiebaPreferences.bool("failAutoStop", default: true) ? "1" : "0"
+          subtitle: "关闭时遇到失败（如贴吧封禁）会自动跳过并继续签到后续贴吧",
+          value: TiebaPreferences.bool("failAutoStop", default: false) ? "1" : "0"
         ),
         TiebaFormRow(
           id: "useOfficialSign",

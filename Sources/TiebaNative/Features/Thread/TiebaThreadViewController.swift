@@ -19,6 +19,10 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
   /// 进帖定位锚点（回复 pid）。带锚点取页失败时会清空重试一次（见 reload），
   /// 所以是 var。
   private var postId: String?
+  /// 待滚动高亮的目标回复 ID（首包落地后自动滚到该楼并高亮闪烁一次，随后清空）。
+  private var pendingLocatePostId: String?
+  /// 防止同一条无法命中的 pid 反复走楼中楼反查。
+  private var didTrySubpostFallback = false
   private let fromFavorites: Bool
   let knownSnapshot: TiebaThreadSnapshot?
   /// 右上角吧名栏的构建缓存：每次 apply/loadMore 都走 syncNativeScreenChrome →
@@ -78,18 +82,22 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
     // 快照只在首帧消费一次（一次性交付）：未命中/深链进来都返回 nil。
     self.knownSnapshot = TiebaThreadSnapshots.consume(id: threadId)
     self.postId = postId
+    self.pendingLocatePostId = (postId?.isEmpty == false) ? postId : nil
     self.fromFavorites = fromFavorites
     let collectSeeLz = TiebaPreferenceSnapshot.bool("collectSeeLz", default: true)
     let collectDescSort = TiebaPreferenceSnapshot.bool("collectDescSort", default: false)
-    self.seeLz = seeLz || (fromFavorites && collectSeeLz)
+    let hasAnchorPost = !(postId ?? "").isEmpty
+    // 带回复 pid 进帖（如消息→回复我的）：强制关闭只看楼主并切正序，确保百度 pbPage
+    // 正确按 pid 定位所在页，而非被默认热门排序或只看楼主忽略。
+    self.seeLz = hasAnchorPost ? false : (seeLz || (fromFavorites && collectSeeLz))
     // 默认回复排序（issue #10）：偏好键 defaultPostSort，value = TiebaThreadSort.rawValue。
-    // 收藏页的"倒序查看"优先于全局默认档。
+    // 收藏页的"倒序查看"优先于全局默认档；带定位锚点进帖强制正序。
     let defaultPostSort = TiebaThreadSort(
       rawValue: Int(
         TiebaPreferences.string("defaultPostSort", allowed: ["2", "0", "1"], default: "2")
       ) ?? TiebaThreadSort.hot.rawValue
     ) ?? .hot
-    self.sort = (fromFavorites && collectDescSort) ? .desc : defaultPostSort
+    self.sort = hasAnchorPost ? .asc : ((fromFavorites && collectDescSort) ? .desc : defaultPostSort)
     self.isCollected = fromFavorites
     super.init(nibName: nil, bundle: nil)
   }
@@ -252,15 +260,18 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
       }
       do {
         let targetPostId = self.isUserRefresh ? nil : self.postId
+        let hasAnchor = !(targetPostId ?? "").isEmpty
+        if self.isUserRefresh {
+          self.pendingLocatePostId = nil
+        }
         let page = try await TiebaThreadAPI.page(
           threadId: self.threadId,
-          page: 1,
+          page: hasAnchor ? 0 : 1,
           postId: targetPostId,
           seeLz: self.seeLz,
-          sort: self.sort,
-          // 首次进入 / 返回本页：先拿缓存，命中即出内容；若缓存过期或评论缺失，
-          // onRevalidated 在后台拉取完成后直接把最新回复更新到当前页面。
-          preferCache: !self.isUserRefresh,
+          sort: hasAnchor ? .asc : self.sort,
+          // 带定位锚点时不读旧缓存，确保拉到包含目标回复的最新所在页；普通进帖照常走 SWR 缓存。
+          preferCache: !self.isUserRefresh && !hasAnchor,
           onRevalidated: { [weak self] refreshed in
             self?.apply(refreshed, replacing: true, generation: generation, keepMain: false)
           }
@@ -277,6 +288,7 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
         // 落不到被推荐的那一楼。
         if let anchored = self.postId, !anchored.isEmpty {
           self.postId = nil
+          self.pendingLocatePostId = nil
           self.isLoading = false
           self.reload()
           self.pill.showResult(success: false, text: "该回复可能已被删除，已打开帖子")
@@ -296,6 +308,8 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
   private func reloadReplies() {
     // 点了就换：作废在飞的旧请求（代际自增）而不是被 isLoading 挡回去——挡回去的话
     // 药丸已显示新档位、列表还是上一次的内容（用户实证"残留切换前的内容"）。
+    pendingLocatePostId = nil
+    postId = nil
     loadGeneration += 1
     let generation = loadGeneration
     isLoading = true
@@ -360,6 +374,8 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
 
   private func jump(to page: Int) {
     guard !isLoading else { return }
+    pendingLocatePostId = nil
+    postId = nil
     isLoading = true
     loadGeneration += 1
     let generation = loadGeneration
@@ -606,6 +622,65 @@ final class TiebaThreadViewController: TiebaPostListPageController, TiebaNativeS
       // 否则翻页后工具栏还停在上一个页码。
       self.list.refreshToolbar(index: 0)
       self.refreshMediaVisibility()
+      if let targetId = self.pendingLocatePostId, !targetId.isEmpty {
+        self.locateTargetPostIfNeeded(targetId: targetId, generation: self.loadGeneration)
+      }
+    }
+  }
+
+  /// 首包落地后把列表滚动到锚定回复并短暂高亮闪烁；若该 pid 实为楼中楼 spid，
+  /// 通过 pbFloor 反查所属父楼后再精准定位。
+  private func locateTargetPostIfNeeded(targetId: String, generation: Int) {
+    if let targetIndex = rowPosts.firstIndex(where: { $0.id == targetId })
+      ?? rowPosts.firstIndex(where: { $0.subPosts.contains(where: { $0.id == targetId }) })
+    {
+      pendingLocatePostId = nil
+      let matchedFloor = rowPosts[targetIndex].floor
+      DispatchQueue.main.async { [weak self] in
+        guard let self, self.loadGeneration == generation, self.rowPosts.indices.contains(targetIndex) else { return }
+        self.view.layoutIfNeeded()
+        self.list.scrollToItem(at: targetIndex, animated: false)
+        self.list.highlightItem(at: targetIndex)
+        if matchedFloor > 1 {
+          self.pill.showResult(success: true, text: "已定位到第 \(matchedFloor) 楼")
+        }
+      }
+      return
+    }
+
+    guard !didTrySubpostFallback else {
+      pendingLocatePostId = nil
+      return
+    }
+    didTrySubpostFallback = true
+    pendingLocatePostId = nil
+    let forumId = thread?.forumId ?? ""
+    Task { @MainActor [weak self] in
+      guard let self, self.loadGeneration == generation else { return }
+      guard let floorPage = try? await TiebaThreadAPI.floor(
+        threadId: self.threadId,
+        postId: "",
+        forumId: forumId,
+        page: 1,
+        subPostId: targetId
+      ),
+        let parentId = floorPage.floorPost?.id,
+        !parentId.isEmpty,
+        parentId != targetId
+      else { return }
+      guard self.loadGeneration == generation else { return }
+      if let idx = self.rowPosts.firstIndex(where: { $0.id == parentId }) {
+        self.list.scrollToItem(at: idx, animated: true)
+        self.list.highlightItem(at: idx)
+        let floor = self.rowPosts[idx].floor
+        if floor > 1 {
+          self.pill.showResult(success: true, text: "已定位到第 \(floor) 楼")
+        }
+      } else {
+        self.postId = parentId
+        self.pendingLocatePostId = parentId
+        self.reload()
+      }
     }
   }
 

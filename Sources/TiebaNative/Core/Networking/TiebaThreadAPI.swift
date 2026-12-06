@@ -174,6 +174,10 @@ struct TiebaThreadPage: Sendable {
 struct TiebaThreadFloorPage: Sendable {
   var floorPost: TiebaThreadPost?
   var subPosts: [TiebaThreadPost] = []
+  var forumId = ""
+  var forumName = ""
+  var threadTitle = ""
+  var threadAuthorId = ""
   var current = 1
   var total = 0
   var hasMore = false
@@ -386,11 +390,21 @@ enum TiebaThreadAPI {
       var request = Tieba_PbPage_PbPageRequestData()
       request.common = common
       request.kz = Int64(threadId) ?? 0
-      if let postId, let pid = Int64(postId) { request.pid = pid }
-      request.pn = Int32(page)
-      // r = 排序档位（热门 2 / 正序 0 / 倒序 1），服务端自己在 pb_sort_info 里列的
-      // 就是这三档（实测：热门档回的是按热度重排、不带楼层的列表）。
-      request.r = Int32(sort.rawValue)
+      if let postId, let pid = Int64(postId), pid > 0 {
+        request.pid = pid
+        // 按 pid 精准定位楼层：必须走正序（r = 0）且 pn = 0（首跳由服务端决定所在页），
+        // 否则服务端在热门排序或固定 pn = 1 下会忽略 pid 锚点。
+        request.pn = page > 1 ? Int32(page) : 0
+        request.r = 0
+        request.mark = 0
+        request.back = 0
+        request.stType = "mention"
+      } else {
+        request.pn = Int32(page)
+        // r = 排序档位（热门 2 / 正序 0 / 倒序 1），服务端自己在 pb_sort_info 里列的
+        // 就是这三档（实测：热门档回的是按热度重排、不带楼层的列表）。
+        request.r = Int32(sort.rawValue)
+      }
       request.lz = seeLz ? 1 : 0
       // 与 JS encodePbPageRequest 的非零常量逐项一致（其余保持 proto 默认 0）。
       request.rn = 15
@@ -431,19 +445,28 @@ enum TiebaThreadAPI {
   }
 
   /// 楼中楼（原 endpoints/thread.ts 的 pbFloor，cmd=302002）：floorPost = 目标
-  /// 楼层本体（楼中楼页顶部父楼的权威来源），subPosts 按时间升序分页。
+  /// 楼层本体（楼中楼页顶部父楼的权威来源），subPosts 按时间升序分页；
+  /// 支持传入 `subPostId`（spid）由服务端自动定位所在页与父楼层。
   static func floor(
     threadId: String,
     postId: String,
     forumId: String,
-    page: Int
+    page: Int,
+    subPostId: String? = nil
   ) async throws -> TiebaThreadFloorPage {
-    guard !threadId.isEmpty, !postId.isEmpty else { throw TiebaForumAPIError.invalidURL }
+    let hasPid = !postId.isEmpty && (Int64(postId) ?? 0) > 0
+    let hasSpid = !(subPostId ?? "").isEmpty && (Int64(subPostId ?? "") ?? 0) > 0
+    guard !threadId.isEmpty, hasPid || hasSpid else { throw TiebaForumAPIError.invalidURL }
     let data = try await TiebaForumAPI.protoPost(path: "/c/f/pb/floor", cmd: "302002&format=protobuf") { common in
       var request = Tieba_PbFloor_PbFloorRequestData()
       request.common = common
       request.kz = Int64(threadId) ?? 0
-      request.pid = Int64(postId) ?? 0
+      if let pid = Int64(postId), pid > 0 {
+        request.pid = pid
+      }
+      if let subPostId, let spid = Int64(subPostId), spid > 0 {
+        request.spid = spid
+      }
       request.pn = Int32(page)
       request.forumID = Int64(forumId) ?? 0
       // 与 JS encodePbFloorRequest 的非零常量逐项一致（其余保持 proto 默认 0）。
@@ -494,7 +517,7 @@ enum TiebaThreadAPI {
       // 也看得见（2026-09-15 用户报"外面有图、点进去没有"）。两个线程级字段服务端
       // 不保证都下发，故按 media → firstPostContent（首楼全文）顺序取第一个有图的。
       // 只补第一页的主贴（floor == 1，与详情页钉主贴同一判据）。
-      if page == 1, let index = result.posts.firstIndex(where: { $0.floor == 1 }) {
+      if page <= 1, let index = result.posts.firstIndex(where: { $0.floor == 1 }) {
         appendMainPostImages(
           to: &result.posts[index],
           media: data.thread.media,
@@ -503,7 +526,7 @@ enum TiebaThreadAPI {
       }
     }
 
-    let current = data.page.currentPage > 0 ? Int(data.page.currentPage) : page
+    let current = data.page.currentPage > 0 ? Int(data.page.currentPage) : max(page, 1)
     let total = data.page.totalPage > 0 ? Int(data.page.totalPage) : Int(data.page.totalCount)
     result.current = current
     result.total = total
@@ -564,6 +587,17 @@ enum TiebaThreadAPI {
     // author 只从内嵌对象取）。
     if data.hasPost, data.post.id != 0 || !data.post.content.isEmpty {
       result.floorPost = post(data.post, threadId: threadId, users: [:])
+    }
+    if data.hasForum {
+      if data.forum.id != 0 { result.forumId = String(data.forum.id) }
+      if !data.forum.name.isEmpty { result.forumName = data.forum.name }
+    }
+    if data.hasThread {
+      if !data.thread.title.isEmpty { result.threadTitle = data.thread.title }
+      if result.forumId.isEmpty, data.thread.forumID != 0 { result.forumId = String(data.thread.forumID) }
+      if result.forumName.isEmpty, !data.thread.forumName.isEmpty { result.forumName = data.thread.forumName }
+      let authorId = data.thread.hasAuthor && data.thread.author.id != 0 ? data.thread.author.id : data.thread.authorID
+      if authorId != 0 { result.threadAuthorId = String(authorId) }
     }
     result.subPosts = data.subpostList.compactMap(subPost)
     let current = data.page.currentPage > 0 ? Int(data.page.currentPage) : page

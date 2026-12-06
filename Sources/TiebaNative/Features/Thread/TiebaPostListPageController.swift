@@ -381,7 +381,7 @@ class TiebaPostListPageController: UIViewController {
     applyChromeVisibility()
   }
 
-  func showList() {
+  func showList(onReady: (() -> Void)? = nil) {
     // 行还没测量落地时不让位：整页测量在后台跑，数据到手 ≠ 行能画；提前让位就是
     // 页头/页脚先画出来、正文一片空白（用户报的"楼中楼只显示没有更多了、等一会
     // 才出内容"）。
@@ -390,6 +390,7 @@ class TiebaPostListPageController: UIViewController {
       self?.skeletonView.isHidden = true
       self?.list.isHidden = false
       self?.applyChromeVisibility()
+      onReady?()
     }
   }
 
