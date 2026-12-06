@@ -462,7 +462,7 @@ public final class TiebaKindListContentView: UIView {
   /// `didScroll`，下游（吸合/上拉加载/埋点）会把它当成用户滚动。
   private func restoreScrollAnchor(_ anchor: (index: Int, minY: CGFloat)) {
     guard collectionView.window != nil else { return }
-    guard anchor.index < collectionView.numberOfItems(inSection: 0) else { return }
+    guard anchor.index < currentItemCount else { return }
     guard
       let attributes = collectionView.collectionViewLayout.layoutAttributesForItem(
         at: IndexPath(item: anchor.index, section: 0)
@@ -486,7 +486,7 @@ public final class TiebaKindListContentView: UIView {
   }
 
   public func scrollToItem(at index: Int, animated: Bool) {
-    let total = collectionView.numberOfItems(inSection: 0)
+    let total = currentItemCount
     guard index >= 0, index < total else { return }
     let indexPath = IndexPath(item: index, section: 0)
     collectionView.layoutIfNeeded()
@@ -507,11 +507,11 @@ public final class TiebaKindListContentView: UIView {
 
   /// 对刚定位到的目标行播一次柔和的主题色高亮闪烁（不修改行几何与复用状态）。
   public func highlightItem(at index: Int) {
-    let total = collectionView.numberOfItems(inSection: 0)
+    let total = currentItemCount
     guard index >= 0, index < total else { return }
     let indexPath = IndexPath(item: index, section: 0)
     DispatchQueue.main.async { [weak self] in
-      guard let self else { return }
+      guard let self, index < self.currentItemCount else { return }
       self.collectionView.layoutIfNeeded()
       guard let cell = self.collectionView.cellForItem(at: indexPath) else { return }
       let flash = UIView(frame: cell.contentView.bounds)
@@ -1831,7 +1831,7 @@ extension TiebaKindListContentView: UICollectionViewDelegate {
   ///   ② 0.1s 节流 —— `scrollViewDidScroll` 每帧都来，不节流等于每帧算一次布局。
   ///   ③ 在屏 + 有页键 —— 离屏预热是纯浪费（缓存还会被 byteBudget 挤掉）。
   private func prewarmAheadDuringScroll(_ scrollView: UIScrollView) {
-    guard pageKey.isEmpty == false, tiebaIsOnScreen else { return }
+    guard pageKey.isEmpty == false, tiebaIsOnScreen, isHidden == false else { return }
     guard scrollView.isDragging == false else { return }
     let now = CACurrentMediaTime()
     guard now - lastAheadPrewarmTime >= Self.aheadPrewarmInterval else { return }
@@ -1842,7 +1842,8 @@ extension TiebaKindListContentView: UICollectionViewDelegate {
 
   /// 前方窗口内的行下标，按「离视口由近到远」排序（预算有限时先烘最近的那几行）。
   private func aheadIndexPaths(_ scrollView: UIScrollView) -> [IndexPath]? {
-    guard collectionView.numberOfItems(inSection: 0) > 0 else { return nil }
+    let total = currentItemCount
+    guard total > 0 else { return nil }
     let offsetY = scrollView.contentOffset.y
     let viewportHeight = scrollView.bounds.height
     guard viewportHeight > 0 else { return nil }
@@ -1870,6 +1871,12 @@ extension TiebaKindListContentView: UICollectionViewDelegate {
       attributes.isEmpty == false
     else { return nil }
     return attributes
+      .filter {
+        $0.representedElementCategory == .cell
+          && $0.indexPath.section == 0
+          && $0.indexPath.item >= 0
+          && $0.indexPath.item < total
+      }
       .sorted { lhs, rhs in
         abs(lhs.frame.minY - offsetY) < abs(rhs.frame.minY - offsetY)
       }

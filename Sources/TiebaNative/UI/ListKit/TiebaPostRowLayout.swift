@@ -88,9 +88,27 @@ enum TiebaPostRowLayout {
     ceil(titleLineHeightBase * max(scale, 0.1))
   }
   static var titleLineHeight: CGFloat { titleLineHeight(scale: TiebaTypography.titleScale()) }
-  /// 正文摘要行盒（基准 22pt，与 TiebaPostRowPlan 的 22×textScale 同源）。
+  /// 正文摘要行盒（基准 26pt × 正文倍率 + 系统 Dynamic Type）。
   /// 注意：这是**正文级**，标题字号滑杆不能影响它。
-  static var abstractLineHeight: CGFloat { ceil(26 * TiebaTypography.bodyScale()) }
+  static var abstractLineHeight: CGFloat { bodyLineHeight(scale: TiebaTypography.bodyScale()) }
+
+  /// 主贴/楼层正文字体（17pt × 应用内正文倍率 + 系统 Dynamic Type）。
+  static func bodyFont(scale: CGFloat) -> UIFont {
+    TiebaSimpleText.scaledFont(size: 17, weight: .regular, scale: max(scale, 0.1))
+  }
+
+  /// 主贴/楼层正文行高（26pt × 应用内正文倍率 + 系统 Dynamic Type，下界不小于字体自然行高）。
+  static func bodyLineHeight(scale: CGFloat) -> CGFloat {
+    let clamped = max(scale, 0.1)
+    let font = bodyFont(scale: clamped)
+    let target = ceil(UIFontMetrics(forTextStyle: .body).scaledValue(for: 26 * clamped))
+    return max(target, ceil(font.lineHeight))
+  }
+
+  /// 楼中楼正文字体（15pt × 应用内正文倍率 + 系统 Dynamic Type）。
+  static func subPostBodyFont(_ scale: Double) -> UIFont {
+    TiebaSimpleText.scaledFont(size: 15, weight: .regular, scale: CGFloat(max(scale, 0.1)))
+  }
   /// 标题**不限行**（0 = 不截断）：用户 2026-09-17 报"长标题被截断、显示不全"。
   /// 占位卡（TiebaThreadKnownPostView）的行数必须与这里一致，换卡才不跳。
   static let titleLineLimit = 0
@@ -106,21 +124,27 @@ enum TiebaPostRowLayout {
   }
   /// 箭头占的宽度（10pt 字形 + 与标题的 4pt 间距）：药丸宽度要算上它。
   static let pillChevronWidth: CGFloat = 14
-  /// 楼中楼名字的字体。**必须与正文同一个 pointSize**（正文是 14×应用倍率的 systemFont）：
-  /// 名字现在并进同一条富文本，字号不一致时 20pt 行盒里首行基线又会对不上。
+  /// 楼中楼名字的字体。**必须与正文同一个 pointSize**（正文是 15×应用倍率 + Dynamic Type）：
+  /// 名字现在并进同一条富文本，字号不一致时行盒里首行基线又会对不上。
   static func subPostNameFont(_ scale: Double) -> UIFont {
-    UIFont.systemFont(ofSize: 15 * scale, weight: .semibold)
+    TiebaSimpleText.scaledFont(size: 15, weight: .semibold, scale: CGFloat(max(scale, 0.1)))
   }
   static var replyCountFont: UIFont { TiebaSimpleText.bodyFont(size: 15, weight: .semibold) }
 
-  /// 楼中楼预览的行盒高度（与 buildContent(isSubPost:) 的 20×scale 同值）。
-  static func subPostLineHeight(_ scale: Double) -> CGFloat { ceil(23 * scale) }
+  /// 楼中楼预览的行盒高度（与 buildContent(isSubPost:) 的 23×scale + Dynamic Type 同值）。
+  static func subPostLineHeight(_ scale: Double) -> CGFloat {
+    let clamped = CGFloat(max(scale, 0.1))
+    let font = subPostBodyFont(scale)
+    let target = ceil(UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: 23 * clamped))
+    return max(target, ceil(font.lineHeight))
+  }
 
   /// 名字标签必须与正文文本框共用同一行盒，否则正文首行会掉到名字右下角。
   static func subPostNameParagraph(_ scale: Double) -> NSParagraphStyle {
+    let lineHeight = subPostLineHeight(scale)
     let paragraph = NSMutableParagraphStyle()
-    paragraph.minimumLineHeight = 20 * scale
-    paragraph.maximumLineHeight = 20 * scale
+    paragraph.minimumLineHeight = lineHeight
+    paragraph.maximumLineHeight = lineHeight
     paragraph.lineBreakMode = .byTruncatingTail
     return paragraph
   }

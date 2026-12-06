@@ -62,10 +62,13 @@ enum TiebaPreferenceSnapshot {
 
   /// 字符串偏好。值按 JSON 串解析；解析失败（历史坏值/裸串）回落原始串
   /// ——与 JS parseStoredPreferenceValue 的语义一致。
+  /// 统一包进单元素数组再交给 JSONDecoder，避开 iOS 14–16 上顶层 JSON fragment
+  /// 编解码失败（iOS 17 才内置顶层原始值支持）。
   static func string(_ key: String) -> String? {
     guard let raw = rawValue(key) else { return nil }
-    if let data = raw.data(using: .utf8),
-      let decoded = try? JSONDecoder().decode(String.self, from: data)
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.count >= 2, trimmed.first == "\"", trimmed.last == "\"",
+      let decoded = decodeSingleElement(String.self, rawFragment: trimmed)
     {
       return decoded
     }
@@ -74,7 +77,12 @@ enum TiebaPreferenceSnapshot {
 
   /// 布尔偏好。非 `true`/`false` 字面量（历史坏值，含带引号的字符串）→ nil。
   static func bool(_ key: String) -> Bool? {
-    decoded(Bool.self, key)
+    guard let raw = rawValue(key) else { return nil }
+    switch raw.trimmingCharacters(in: .whitespacesAndNewlines) {
+    case "true": return true
+    case "false": return false
+    default: return nil
+    }
   }
 
   /// 布尔偏好 + 默认值（调用面最广的签名）。坏值/缺失 → fallback。
@@ -84,33 +92,68 @@ enum TiebaPreferenceSnapshot {
 
   /// 数字偏好（整型/小数同一条解码路径）。非有限值（越界坏值）→ nil。
   static func number(_ key: String) -> Double? {
-    guard let value = decoded(Double.self, key), value.isFinite else { return nil }
+    guard let raw = rawValue(key) else { return nil }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty,
+      !trimmed.contains(","),
+      !trimmed.contains("["),
+      !trimmed.contains("]"),
+      let value = decodeSingleElement(Double.self, rawFragment: trimmed),
+      value.isFinite
+    else { return nil }
     return value
   }
 
-  /// JSON 字面量 → 类型值（不抛：坏值即 nil，默认值由调用方给）。
-  private static func decoded<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
-    guard let raw = rawValue(key), let data = raw.data(using: .utf8) else { return nil }
-    return try? JSONDecoder().decode(type, from: data)
+  /// 把单个 JSON 字面量包进 `[...]` 后再解码，兼容 iOS 14–27 全系统版本。
+  private static func decodeSingleElement<T: Decodable>(_ type: T.Type, rawFragment: String) -> T? {
+    guard let data = "[\(rawFragment)]".data(using: .utf8),
+      let list = try? JSONDecoder().decode([T].self, from: data),
+      list.count == 1
+    else { return nil }
+    return list[0]
+  }
+
+  /// 把单个原始值包进 `[value]` 编码后再剥掉外层 `[]`，输出与 JS JSON.stringify
+  /// 逐字节一致的 JSON 字面量，且在 iOS 14–16 上不会触发顶层 fragment EncodingError。
+  private static func encodeFragment<T: Encodable>(_ value: T) throws -> Data {
+    let wrapped = try JSONEncoder().encode([value])
+    guard wrapped.count >= 2, wrapped.first == 0x5B, wrapped.last == 0x5D else {
+      throw EncodingError.invalidValue(
+        value,
+        EncodingError.Context(
+          codingPath: [],
+          debugDescription: "Failed to unwrap encoded JSON fragment"
+        )
+      )
+    }
+    return Data(wrapped.dropFirst().dropLast())
   }
 
   // MARK: - 写（类型化：唯一落盘点 + 唯一广播点）
 
   /// 写布尔：落盘裸 `true`/`false`。
   static func write(_ key: String, bool value: Bool) throws {
-    try store(key, JSONEncoder().encode(value))
+    try store(key, Data((value ? "true" : "false").utf8))
   }
 
   /// 写字符串：落盘带引号的 JSON 串。
   static func write(_ key: String, string value: String) throws {
-    try store(key, JSONEncoder().encode(value))
+    try store(key, try encodeFragment(value))
   }
 
-  /// 写数字：JSONEncoder 的 Double 形态——整型值输出 `400`（不带 `.0`）、小数
-  /// 输出最短往返表示，与 JS JSON.stringify 逐字节一致（手写 numberLiteral 不再
-  /// 参与写入；它只服务表单显示值）。非有限值 encode 抛错，不落坏字面量。
+  /// 写数字：整型值输出 `400`（不带 `.0`）、小数输出最短往返表示，与 JS JSON.stringify
+  /// 逐字节一致。非有限值抛错，不落坏字面量。
   static func write(_ key: String, number value: Double) throws {
-    try store(key, JSONEncoder().encode(value))
+    guard value.isFinite else {
+      throw EncodingError.invalidValue(
+        value,
+        EncodingError.Context(
+          codingPath: [],
+          debugDescription: "Cannot encode non-finite Double preference value"
+        )
+      )
+    }
+    try store(key, try encodeFragment(value))
   }
 
   /// 落盘 + 广播：键布局 `tiebalite_preferences:<key>`，值 = JSON 字面量字节。

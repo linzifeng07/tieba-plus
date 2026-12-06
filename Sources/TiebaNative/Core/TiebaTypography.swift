@@ -110,6 +110,8 @@ nonisolated enum TiebaTypography {
     var textGeneration: UInt64 = 0
     /// 帖子标题字号世代：只有 titleSize 真变化才 +1，供帖子页标题重测使用。
     var titleGeneration: UInt64 = 0
+    /// 系统 Dynamic Type 档位变化世代（与通知到达顺序解耦，供行排版字体缓存键控）。
+    var contentSizeCategoryGeneration: UInt64 = 0
   }
 
   private static let state = TiebaMutex<State>(State())
@@ -148,12 +150,18 @@ nonisolated enum TiebaTypography {
     return state.withLock { $0.titleGeneration }
   }
 
+  /// 系统 Dynamic Type 档位世代（TiebaFeedRowLayout 等字体缓存用它避免通知顺序竞态）。
+  static var contentSizeCategoryGeneration: UInt64 {
+    state.withLock { $0.contentSizeCategoryGeneration }
+  }
+
   /// 系统 Dynamic Type 档位变化：内容字号不是偏好滑块，但同样会改变每一行的
   /// 测量结果。前进世代，让 TiebaRowDiff 的内容身份整体失配并触发重测。
   static func invalidateForSystemContentSizeCategoryChange() {
     state.withLock { state in
       state.generation &+= 1
       state.textGeneration &+= 1
+      state.contentSizeCategoryGeneration &+= 1
     }
   }
 
