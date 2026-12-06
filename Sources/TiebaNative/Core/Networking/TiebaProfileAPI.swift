@@ -375,24 +375,46 @@ enum TiebaProfileAPI {
     page: Int
   ) async throws -> (items: [TiebaProfileSocialUser], hasMore: Bool) {
     let target = uid.isEmpty ? TiebaBackgroundSnapshot.shared.uid : uid
+    var fields: [String: String] = ["pn": String(page)]
+    if !target.isEmpty { fields["uid"] = target }
     let body = try await TiebaSocialAPI.signedPost(
       path: fans ? "/c/u/fans/page" : "/c/u/follow/followList",
-      fields: ["pn": String(page), "uid": target]
+      fields: fields
     )
     let data = (body["data"] as? [String: Any]) ?? body
-    let list = (data["user_list"] as? [[String: Any]])
-      ?? (data["users"] as? [[String: Any]])
-      ?? (data["list"] as? [[String: Any]])
-      ?? []
+    // `/c/u/fans/page` 返回 user_list，`/c/u/follow/followList` 返回 follow_list；
+    // 两套接口均可能在顶层 body 或 data 下返回列表数组，按端点优先序兼容解析。
+    let listKeys = fans
+      ? ["user_list", "fans_list", "users", "list", "follow_list"]
+      : ["follow_list", "followList", "user_list", "users", "list"]
+    let list: [[String: Any]] = {
+      for source in [data, body] {
+        for key in listKeys {
+          if let dicts = source[key] as? [[String: Any]] {
+            return dicts
+          }
+          if let anyArray = source[key] as? [Any] {
+            return anyArray.compactMap { $0 as? [String: Any] }
+          }
+        }
+      }
+      return []
+    }()
     let items = list.map { raw -> TiebaProfileSocialUser in
       var user = TiebaProfileSocialUser()
-      user.uid = TiebaJSON.string(raw, "id", "uid") ?? ""
-      user.portrait = TiebaSimpleRowParser.cleanPortrait(TiebaJSON.string(raw, "portrait") ?? "")
+      user.uid = TiebaJSON.string(raw, "id", "uid", "user_id", "friend_uid") ?? ""
+      user.portrait = TiebaSimpleRowParser.cleanPortrait(
+        TiebaJSON.string(raw, "portrait", "portraith") ?? ""
+      )
       user.userName = TiebaJSON.string(raw, "name", "user_name") ?? ""
-      user.nickName = TiebaJSON.string(raw, "name_show", "nick_name_new", "nickName") ?? ""
+      user.nickName = TiebaJSON.string(
+        raw, "name_show", "show_nickname", "nick_name_new", "nickName", "nick_name"
+      ) ?? ""
       return user
-    }.filter { !$0.uid.isEmpty }
-    return (items, TiebaJSON.int(data, "has_more", "hasMore") == 1)
+    }.filter { !$0.uid.isEmpty && $0.uid != "0" }
+    let hasMore = (TiebaJSON.bool(data, "has_more", "hasMore")
+      ?? TiebaJSON.bool(body, "has_more", "hasMore")) == true
+    return (items, hasMore)
   }
 
   // MARK: 收藏

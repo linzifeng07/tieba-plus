@@ -144,7 +144,7 @@ final class TiebaUserSocialViewController: UIViewController {
   }
 
   private func publish(fresh: Bool) {
-    list.footerState = hasMore ? .more : .none
+    list.footerState = users.isEmpty ? .hidden : (hasMore ? .more : .none)
     driver.publish(fresh: fresh) { [weak self] () -> [[String: Any]] in
       guard let self else { return [] }
       return users.isEmpty ? emptyRows() : users.map(row)
@@ -237,7 +237,7 @@ final class TiebaUserSocialViewController: UIViewController {
     fans = segmented.selectedSegmentIndex == 0
     list.scrollToTop(animated: false)
     users = []
-    publish(fresh: true)
+    hasMore = false
     reload(reset: true)
   }
 

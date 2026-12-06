@@ -773,9 +773,10 @@ final class TiebaUserProfileViewController: UIViewController, TiebaNativeScreen 
   }
 
   private func presentSocial(mode: String) {
-    guard !uid.isEmpty else { return }
+    let targetUid = (detail?.uid.isEmpty == false ? detail?.uid : nil) ?? uid
+    guard !targetUid.isEmpty else { return }
     TiebaSceneHaptics.fire("press")
-    let controller = TiebaUserSocialViewController(uid: uid, fans: mode != "follows")
+    let controller = TiebaUserSocialViewController(uid: targetUid, fans: mode != "follows")
     let nav = UINavigationController(rootViewController: controller)
     if let sheet = nav.sheetPresentationController {
       sheet.detents = [.large()]
