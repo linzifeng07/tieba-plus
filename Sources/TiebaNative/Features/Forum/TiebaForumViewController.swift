@@ -65,6 +65,11 @@ final class TiebaForumViewController: UIViewController, TiebaNativeScreen {
   /// 滚动方向门：累积 ΔY > 14pt 才翻转（上游 ListView.swift:1023-1029），见 TiebaScrollDirectionGate。
   private var fabDirectionGate = TiebaScrollDirectionGate()
   private var fabFunction = "refresh"
+  /// 上一次出现/推页时记录的排版与外观世代：从设置页调整正文字号/外观档/多图网格
+  /// 后返回已打开的吧页，必须清 rowCache 并整页重测重推，否则仍停在旧字号。
+  private var publishedTextGeneration: UInt64 = .max
+  private var publishedAppearanceGeneration: UInt64 = .max
+  private var publishedImageGrid: Bool?
 
   private var isLoggedIn: Bool { !TiebaBackgroundSnapshot.shared.bduss.isEmpty }
 
@@ -154,6 +159,29 @@ final class TiebaForumViewController: UIViewController, TiebaNativeScreen {
     // 偏好可能在本屏离开期间被改（设置页）：每次出现现读。
     applyPreferences()
     applyInsets()
+    let textGen = TiebaTypography.textGeneration
+    let appearanceGen = TiebaListAppearance.generation
+    let imageGrid = TiebaPreferenceSnapshot.bool("imageGridLayout", default: false)
+    let firstAppear = publishedTextGeneration == .max || publishedAppearanceGeneration == .max
+    let typographyChanged = publishedTextGeneration != textGen
+    let appearanceChanged = publishedAppearanceGeneration != appearanceGen
+    let gridChanged = publishedImageGrid != nil && publishedImageGrid != imageGrid
+    publishedTextGeneration = textGen
+    publishedAppearanceGeneration = appearanceGen
+    publishedImageGrid = imageGrid
+    if !firstAppear && (typographyChanged || appearanceChanged || gridChanged) {
+      rowCache = nil
+      if appearanceChanged { applyPalette() }
+      if card != nil {
+        list.headerSpec = headerSpec()
+        list.refreshHeaderForContentSizeChange()
+        stateHeader?.invalidateIntrinsicContentSize()
+        stateHeader?.setNeedsLayout()
+      }
+      if !buckets[currentTab].isEmpty {
+        publish(fresh: true)
+      }
+    }
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {

@@ -22,6 +22,7 @@ final class TiebaHotListViewController: UIViewController, TiebaTabReselectable {
   private var isReloading = false
   /// 请求代号：加载中点第二个分类时旧响应必须丢弃（否则列表停在旧 tab）。
   private var requestSeq = 0
+  private var publishedTypographyGeneration: UInt64 = .max
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -90,6 +91,16 @@ final class TiebaHotListViewController: UIViewController, TiebaTabReselectable {
     super.viewSafeAreaInsetsDidChange()
     collectionView.contentInset.top = TiebaExploreSurface.pageTopInset
     collectionView.contentInset.bottom = view.safeAreaInsets.bottom + TiebaExploreSurface.pageBottomExtra
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    let generation = TiebaTypography.generation
+    let changed = publishedTypographyGeneration != .max && publishedTypographyGeneration != generation
+    publishedTypographyGeneration = generation
+    if changed, !threads.isEmpty {
+      contentSizeDidChange()
+    }
   }
 
   // MARK: - 布局
@@ -797,6 +808,15 @@ final class TiebaHotListCell: UICollectionViewCell {
 
   func configure(rank: Int, thread: TiebaFeedAPI.Hot.Thread) {
     let palette = TiebaHotMetrics.palette
+    let fonts = TiebaHotMetrics.fonts
+    rankLabel.font = fonts.rank
+    titleLabel.font = fonts.title
+    authorLabel.font = fonts.author
+    dotLabel.font = fonts.author
+    forumLabel.font = fonts.forum
+    replyLabel.font = fonts.action
+    agreeLabel.font = fonts.action
+    hotLabel.font = fonts.hot
     titleLabel.numberOfLines = traitCollection.preferredContentSizeCategory.isAccessibilityCategory ? 0 : 2
     cardView.backgroundColor = palette.card
     cardView.layer.cornerRadius = 0
@@ -826,9 +846,10 @@ final class TiebaHotListCell: UICollectionViewCell {
     forumChip.isHidden = forum.name.isEmpty
     forumChip.backgroundColor = palette.placeholder
 
-    replyLabel.text = TiebaForumFormat.count(Int(TiebaSimpleRowParser.double(row["replyNum"]) ?? 0))
-    agreeLabel.text = TiebaForumFormat.count(Int(thread.agreeNum))
-    hotLabel.text = TiebaForumFormat.count(Int(thread.hotNum))
+    let replyNum = TiebaSimpleRowParser.double(row["replyNum"]) ?? 0
+    replyLabel.text = TiebaForumFormat.count(replyNum.isFinite ? max(replyNum, 0) : 0)
+    agreeLabel.text = TiebaForumFormat.count(thread.agreeNum.isFinite ? max(thread.agreeNum, 0) : 0)
+    hotLabel.text = TiebaForumFormat.count(thread.hotNum.isFinite ? max(thread.hotNum, 0) : 0)
     hotLabel.textColor = palette.warning
     flameIcon.tintColor = palette.warning
 
@@ -1041,6 +1062,8 @@ final class TiebaHotHeaderView: UICollectionReusableView {
     onTopic: @escaping (TiebaFeedAPI.Hot.Topic) -> Void,
     onTab: @escaping (String) -> Void
   ) {
+    topicsTitle.font = TiebaHotMetrics.font(20, .semibold, .title2)
+    tipLabel.font = TiebaHotMetrics.font(12, .regular, .caption1)
     spinnerRow.isHidden = !isReloading
     if isReloading { spinner.startAnimating() } else { spinner.stopAnimating() }
     // stale-while-revalidate：换 tab 期间旧内容半透明（JS 的 opacity 0.5）。

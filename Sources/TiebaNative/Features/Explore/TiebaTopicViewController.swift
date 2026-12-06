@@ -137,9 +137,10 @@ final class TiebaTopicViewController: UIViewController, TiebaNativeScreen {
   private func rowSignature() -> String {
     let hideMedia = TiebaPreferenceSnapshot.bool("hideMedia", default: false)
     let showIp = TiebaPreferenceSnapshot.bool("showIpLocation", default: true)
+    let imageGrid = TiebaPreferenceSnapshot.bool("imageGridLayout", default: false)
     // 字号进指纹（两级体系：读正文级当前倍率，不读旧 fontScale 键）。
     let fontScale = TiebaTypography.snapshot().bodyScale
-    return "\(fontScale)#\(hideMedia)#\(showIp)#\(expandedIds.count)"
+    return "\(fontScale)#\(hideMedia)#\(showIp)#\(imageGrid)#\(TiebaTypography.textGeneration)#\(TiebaListAppearance.generation)#\(expandedIds.count)"
   }
 
   /// 同页原地重测（「显示更多」展开长文，不跳滚动位置）。
@@ -229,6 +230,7 @@ final class TiebaTopicViewController: UIViewController, TiebaNativeScreen {
   private func makeRows() -> [[String: Any]] {
     let hideMedia = TiebaPreferenceSnapshot.bool("hideMedia", default: false)
     let showIp = TiebaPreferenceSnapshot.bool("showIpLocation", default: true)
+    let imageGrid = TiebaPreferenceSnapshot.bool("imageGridLayout", default: false)
     let fontScale = TiebaTypography.snapshot().bodyScale
     return threads.map { thread in
       var row = thread
@@ -238,6 +240,7 @@ final class TiebaTopicViewController: UIViewController, TiebaNativeScreen {
       row["expanded"] = expandedIds.contains(TiebaSimpleRowParser.string(thread["id"]) ?? "")
       row["hideMedia"] = hideMedia
       row["showIpLocation"] = showIp
+      row["imageGridLayout"] = imageGrid
       row["fontScale"] = fontScale
       // 原 TweetCard 未传 closeMenuOptions → 默认只有「屏蔽作者」。
       row["closeMenuOptions"] = ["block"]

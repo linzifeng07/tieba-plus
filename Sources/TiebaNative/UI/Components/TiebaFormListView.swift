@@ -348,6 +348,8 @@ final class TiebaFormListView: UIView {
   var onTextChange: ((String, String) -> Void)?
   /// 无级滑杆被拖动（slider 行；每次 valueChanged 一次，调用方自行节流落库）
   var onSlide: ((String, Double) -> Void)?
+  /// 滑杆拖动起止（松手时页面可立即把节流缓冲的最终值落盘，不等定时器）
+  var onSliderTrackingChanged: ((Bool) -> Void)?
   /// slider 行实时示例的字体提供者（页面注入，入参 = 行 id + 当前值）。
   /// 缺省 = 界面级：表单文本本来属于"界面"，不注入时跟界面字号走是对的。
   var slidePreviewFont: ((String, Double) -> UIFont)?
@@ -497,6 +499,7 @@ final class TiebaFormListView: UIView {
 
   /// 滑杆松手：把之前推迟的重排补上（rebuild 与 refreshTypography 共用同一出口）。
   private func sliderTrackingChanged(_ tracking: Bool) {
+    onSliderTrackingChanged?(tracking)
     guard !tracking, pendingReload else { return }
     pendingReload = false
     tableView.reloadData()
@@ -513,6 +516,13 @@ final class TiebaFormListView: UIView {
       model[sectionIndex][rowIndex].value = value
       let indexPath = IndexPath(row: rowIndex, section: sectionIndex)
       if tableView.indexPathsForVisibleRows?.contains(indexPath) == true {
+        // 滑杆正在拖动时自身已逐帧刷新标签/预览/重置钮；此时 reconfigureRows
+        // 会在拖动中途触发行高与排版重算，造成手感跳动或吞掉松手事件。
+        if let sliderCell = tableView.cellForRow(at: indexPath) as? TiebaFormSliderCell,
+          sliderCell.isTrackingSlider
+        {
+          return true
+        }
         tableView.tiebaReconfigureRows(at: [indexPath])
       }
       return true

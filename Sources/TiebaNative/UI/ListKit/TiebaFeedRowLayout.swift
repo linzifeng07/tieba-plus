@@ -268,6 +268,7 @@ nonisolated enum TiebaFeedRowLayout {
   private static let typographyLock = NSLock()
   nonisolated(unsafe) private static var fontsCache: [CGFloat: Fonts] = [:]
   nonisolated(unsafe) private static var lineHeightsCache: [CGFloat: LineHeights] = [:]
+  nonisolated(unsafe) private static var cachedContentSizeGeneration: UInt64 = .max
 
   private static let typographyCacheReset: Void = {
     NotificationCenter.default.addObserver(
@@ -304,7 +305,13 @@ nonisolated enum TiebaFeedRowLayout {
   }
 
   private static func cachedTypography(fontScale: CGFloat) -> (fonts: Fonts, lineHeights: LineHeights) {
-    typographyLock.withLock {
+    let contentSizeGen = TiebaTypography.contentSizeCategoryGeneration
+    return typographyLock.withLock {
+      if cachedContentSizeGeneration != contentSizeGen {
+        fontsCache.removeAll(keepingCapacity: true)
+        lineHeightsCache.removeAll(keepingCapacity: true)
+        cachedContentSizeGeneration = contentSizeGen
+      }
       let fonts: Fonts
       if let cached = fontsCache[fontScale] {
         fonts = cached

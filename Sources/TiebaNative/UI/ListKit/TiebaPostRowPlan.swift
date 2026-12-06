@@ -159,15 +159,16 @@ struct TiebaPostRowPlan {
     }
     contentMaxLines = isContext ? 2 : 0
     // 正文/楼中楼的行距因子：TextNode 不读段落样式的 minimumLineHeight，只能按「基准字体 + 目标行高」反推
-    //（唯一换算在 TiebaTextLineMetrics）。字号/行高与 buildContent 同源：主贴 15pt/22pt、楼中楼 14pt/20pt，都乘字号缩放。
+    //（唯一换算在 TiebaTextLineMetrics）。字号/行高与 buildContent 同源：主贴 17pt/26pt、楼中楼 15pt/23pt，
+    // 都叠乘应用内正文倍率与系统 Dynamic Type。
     let textScale = CGFloat(inputs.fontScale)
     contentLineSpacing = TiebaTextLineMetrics.lineSpacingFactor(
-      for: UIFont.systemFont(ofSize: 17 * textScale, weight: .regular),
-      targetLineHeight: 26 * textScale
+      for: TiebaPostRowLayout.bodyFont(scale: textScale),
+      targetLineHeight: TiebaPostRowLayout.bodyLineHeight(scale: textScale)
     )
     subPostLineSpacing = TiebaTextLineMetrics.lineSpacingFactor(
-      for: UIFont.systemFont(ofSize: 15 * textScale, weight: .regular),
-      targetLineHeight: 23 * textScale
+      for: TiebaPostRowLayout.subPostBodyFont(inputs.fontScale),
+      targetLineHeight: TiebaPostRowLayout.subPostLineHeight(inputs.fontScale)
     )
 
     let cardTop: CGFloat

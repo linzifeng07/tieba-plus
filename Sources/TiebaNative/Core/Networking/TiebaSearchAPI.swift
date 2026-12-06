@@ -176,8 +176,10 @@ enum TiebaSearchAPI {
       var hit = PostHit()
       hit.threadId = threadId
       hit.postId = TiebaSimpleRowParser.string(item["pid"] ?? postInfo?["pid"]) ?? ""
-      hit.floor = Int(TiebaSimpleRowParser.double(item["floor"] ?? postInfo?["floor"]) ?? 0)
-      hit.isReply = (TiebaSimpleRowParser.double(item["floor"] ?? postInfo?["floor"]) ?? 0) > 1
+      let rawFloor = TiebaSimpleRowParser.double(item["floor"] ?? postInfo?["floor"]) ?? 0
+      let safeFloor = rawFloor.isFinite ? min(max(rawFloor, 0), Double(Int.max)) : 0
+      hit.floor = Int(safeFloor)
+      hit.isReply = safeFloor > 1
       hit.row = postRow(item)
       return hit
     }
@@ -296,8 +298,10 @@ enum TiebaSearchAPI {
         ?? item["thread_num"] ?? item["threadNum"]
     ) ?? 0
     let liked = (TiebaSimpleRowParser.double(item["has_concerned"] ?? item["hasConcerned"]) ?? 0) == 1
-    let subtitle = "\(TiebaForumFormat.count(Int(members))) 关注 ·"
-      + " \(TiebaForumFormat.count(Int(threads))) 贴子\(liked ? " · 已关注" : "")"
+    let safeMembers = members.isFinite ? max(members, 0) : 0
+    let safeThreads = threads.isFinite ? max(threads, 0) : 0
+    let subtitle = "\(TiebaForumFormat.count(safeMembers)) 关注 ·"
+      + " \(TiebaForumFormat.count(safeThreads)) 贴子\(liked ? " · 已关注" : "")"
     let name = TiebaSimpleRowParser.string(item["forum_name"] ?? item["forumName"]) ?? ""
     return [
       "kind": "simple",
@@ -336,7 +340,8 @@ enum TiebaSearchAPI {
     let intro = htmlToText(TiebaSimpleRowParser.string(item["intro"]) ?? "")
     var parts: [String] = []
     if !intro.isEmpty { parts.append(intro) }
-    if fans > 0 { parts.append("\(TiebaForumFormat.count(Int(fans))) 粉丝") }
+    let safeFans = fans.isFinite ? max(fans, 0) : 0
+    if safeFans > 0 { parts.append("\(TiebaForumFormat.count(safeFans)) 粉丝") }
     let displayName = nameShow.isEmpty ? name : nameShow
     return [
       "kind": "simple",

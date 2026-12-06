@@ -182,10 +182,12 @@ final class TiebaExploreFeedViewController: UIViewController, TiebaTabReselectab
     if list.isHidden, !items.isEmpty { showList() }
   }
 
-  /// 段被切到前台：页数据可能已被其它列表整页挤出度量缓存，按行数复查。
+  /// 段被切到前台：偏好（字号/外观/网格）可能在另一段或设置页里变化，同时复查页数据缓存。
   func handleBecameVisible() {
     guard !items.isEmpty else { return }
-    if TiebaKindRowPages.shared.rowCount(pageKey: driver.pageKey) != items.count {
+    if rowSignature() != lastRowSignature
+      || TiebaKindRowPages.shared.rowCount(pageKey: driver.pageKey) != items.count
+    {
       publishFresh()
     }
   }
@@ -478,7 +480,8 @@ final class TiebaExploreFeedViewController: UIViewController, TiebaTabReselectab
   private func rowSignature() -> String {
     let options = TiebaFeedRowBuilder.Options.current()
     return "\(options.fontScale)#\(options.hideMedia)#\(options.showIpLocation)"
-      + "#\(options.showBothUsername)#\(options.timestampStyle)#\(expandedIds.count)"
+      + "#\(options.showBothUsername)#\(options.timestampStyle)#\(options.imageGridLayout)"
+      + "#\(TiebaTypography.textGeneration)#\(TiebaListAppearance.generation)#\(expandedIds.count)"
   }
 
   private func republishIfPreferencesChanged() {

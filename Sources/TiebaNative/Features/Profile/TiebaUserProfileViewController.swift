@@ -35,6 +35,8 @@ final class TiebaUserProfileViewController: UIViewController, TiebaNativeScreen 
   private var likeMirror: [String: Bool] = [:]
   /// 头像补齐后的合并重推任务（见 scheduleAvatarRepublish）。
   private var avatarRepublishWork: DispatchWorkItem?
+  private var publishedTextGeneration: UInt64 = .max
+  private var publishedAppearanceGeneration: UInt64 = .max
 
   private static let tabs: [(label: String, value: String)] = [
     ("贴子", "threads"), ("回复", "replies"), ("关注的吧", "forums"),
@@ -87,6 +89,25 @@ final class TiebaUserProfileViewController: UIViewController, TiebaNativeScreen 
     applyInsets()
     // 行宽契约 = 列表宽 − 2×horizontalInset（吧 tab 的 list 有 10pt 内缩）。
     driver.updateWidth(list.bounds.width - list.horizontalInset * 2)
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    let textGen = TiebaTypography.textGeneration
+    let appearanceGen = TiebaListAppearance.generation
+    let changed = (publishedTextGeneration != .max && publishedTextGeneration != textGen)
+      || (publishedAppearanceGeneration != .max && publishedAppearanceGeneration != appearanceGen)
+    publishedTextGeneration = textGen
+    publishedAppearanceGeneration = appearanceGen
+    if changed, !rows.isEmpty {
+      if activeTab != "forums" {
+        let prefs = TiebaFeedRowPreferences.current()
+        for index in rows.indices {
+          rows[index].merge(prefs) { _, new in new }
+        }
+      }
+      publish(fresh: true)
+    }
   }
 
   override func viewSafeAreaInsetsDidChange() {

@@ -102,10 +102,15 @@ enum TiebaPostRowText {
     isSubPost: Bool = false
   ) -> (build: TiebaPostTextBuild, images: [TiebaThreadImage]) {
     let scale = preferences.fontScaleClamped
-    // 长文阅读正文按 iOS 默认 body 语义靠拢：主贴/楼层 17pt/25pt，
-    // 楼中楼 15pt/22pt；应用内正文字号滑杆仍在此基准上独立缩放。
-    let fontSize = (isSubPost ? 15 : 17) * scale
-    let lineHeight = (isSubPost ? 23 : 26) * scale
+    // 长文阅读正文按 iOS 默认 body 语义靠拢：主贴/楼层 17pt/26pt，
+    // 楼中楼 15pt/23pt；叠乘应用内正文字号滑杆与系统 Dynamic Type。
+    let bodyFont = isSubPost
+      ? TiebaPostRowLayout.subPostBodyFont(Double(scale))
+      : TiebaPostRowLayout.bodyFont(scale: scale)
+    let fontSize = bodyFont.pointSize
+    let lineHeight = isSubPost
+      ? TiebaPostRowLayout.subPostLineHeight(Double(scale))
+      : TiebaPostRowLayout.bodyLineHeight(scale: scale)
     let paragraph = NSMutableParagraphStyle()
     paragraph.minimumLineHeight = lineHeight
     paragraph.maximumLineHeight = lineHeight
@@ -113,7 +118,7 @@ enum TiebaPostRowText {
     // 楼层正文按字换行（截断交给行高的最大行数）。
     paragraph.lineBreakMode = isSubPost ? .byTruncatingTail : .byWordWrapping
     let base: [NSAttributedString.Key: Any] = [
-      .font: UIFont.systemFont(ofSize: fontSize, weight: .regular),
+      .font: bodyFont,
       .foregroundColor: palette.text,
       .paragraphStyle: paragraph,
     ]

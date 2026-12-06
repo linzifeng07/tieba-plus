@@ -35,6 +35,8 @@ final class TiebaHistoryViewController: UIViewController, TiebaNativeScreen {
   /// 行页发布（页键守卫 + 整页后台测量都收敛在 driver）。
   private lazy var driver = TiebaRowPageDriver(list: list, keyPrefix: "history")
   private var isLoadingRows = true
+  private var publishedTextGeneration: UInt64 = .max
+  private var publishedAppearanceGeneration: UInt64 = .max
 
   /// 左滑删除（系统 UISwipeActionsConfiguration；视觉 = 原手写版）。
   private static let swipeActions: [[String: Any]] = [[
@@ -88,6 +90,20 @@ final class TiebaHistoryViewController: UIViewController, TiebaNativeScreen {
     applyInsets()
     // 行宽契约 = 列表宽 − 2×horizontalInset（内缩含内容列居中留白）。
     driver.updateWidth(list.bounds.width - list.horizontalInset * 2)
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    let textGen = TiebaTypography.textGeneration
+    let appearanceGen = TiebaListAppearance.generation
+    let changed = (publishedTextGeneration != .max && publishedTextGeneration != textGen)
+      || (publishedAppearanceGeneration != .max && publishedAppearanceGeneration != appearanceGen)
+    publishedTextGeneration = textGen
+    publishedAppearanceGeneration = appearanceGen
+    if changed, !entries.isEmpty {
+      rebuildRows()
+      publish(fresh: true)
+    }
   }
 
   override func viewSafeAreaInsetsDidChange() {

@@ -86,6 +86,9 @@ final class TiebaSearchViewController: UIViewController, TiebaNativeScreen {
   /// 服务端联想词（SearchSug），随输入防抖刷新；本地历史前缀匹配在它后面补位。
   private var remoteSuggestions: [String] = []
   private var suggestTask: Task<Void, Never>?
+  private var publishedTextGeneration: UInt64 = .max
+  private var publishedAppearanceGeneration: UInt64 = .max
+  private var publishedImageGrid: Bool?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -153,6 +156,22 @@ final class TiebaSearchViewController: UIViewController, TiebaNativeScreen {
     stateView.isHidden = true
     refreshHistory()
     updateChrome()
+  }
+
+  override func viewWillAppear(_ animated: Bool) {
+    super.viewWillAppear(animated)
+    let textGen = TiebaTypography.textGeneration
+    let appearanceGen = TiebaListAppearance.generation
+    let imageGrid = TiebaPreferenceSnapshot.bool("imageGridLayout", default: false)
+    let changed = (publishedTextGeneration != .max && publishedTextGeneration != textGen)
+      || (publishedAppearanceGeneration != .max && publishedAppearanceGeneration != appearanceGen)
+      || (publishedImageGrid != nil && publishedImageGrid != imageGrid)
+    publishedTextGeneration = textGen
+    publishedAppearanceGeneration = appearanceGen
+    publishedImageGrid = imageGrid
+    if changed, hasSearched, currentCount > 0 {
+      publish(fresh: true)
+    }
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -365,14 +384,18 @@ final class TiebaSearchViewController: UIViewController, TiebaNativeScreen {
     guard let next = Tab(rawValue: segmented.selectedSegmentIndex), next != activeTab else { return }
     TiebaSceneHaptics.fire("segment")
     activeTab = next
-    updateChrome()
-    guard hasSearched, !keyword.isEmpty else { return }
-    // JS selectTab：已搜过的 tab 直接显示自己的桶（零请求），未搜的才发起。
-    // 旧实现按 currentCount 传 silent 重搜 → 列表页仍挂在上一 tab，切过去
-    // 看不到加载态、只看到旧 tab 结果（用户反馈）。
+    guard hasSearched, !keyword.isEmpty else {
+      updateChrome()
+      return
+    }
+    // 切到未搜过的 tab 时先切到 loading 隐藏旧列表，再更新顶栏折叠高度，
+    // 避免 sortRow 折叠改变 list frame 瞬间在 0-section 过渡窗口触发多余滚动/布局。
     if searchedTabs.contains(next) {
+      updateChrome()
       showCurrentTabContent()
     } else {
+      showState(.loading)
+      updateChrome()
       runSearch(reset: true)
     }
   }
@@ -451,9 +474,9 @@ final class TiebaSearchViewController: UIViewController, TiebaNativeScreen {
       case .user: userHits = []
       }
       expandedIds = []
-      publish(fresh: true)
-      // 桶已清空 → 立即加载态（不再沿用上一 tab 留在屏上的列表页）。
+      // 先藏起列表进入加载态，再清空页数据，避免在屏清空触发多余的预热/滚动回调。
       showState(.loading)
+      publish(fresh: true)
     }
     Task { @MainActor in
       defer {
@@ -556,9 +579,17 @@ final class TiebaSearchViewController: UIViewController, TiebaNativeScreen {
   private func makeRows() -> [[String: Any]] {
     switch activeTab {
     case .thread:
+      let fontScale = TiebaTypography.snapshot().bodyScale
+      let hideMedia = TiebaPreferenceSnapshot.bool("hideMedia", default: false)
+      let showIp = TiebaPreferenceSnapshot.bool("showIpLocation", default: true)
+      let imageGrid = TiebaPreferenceSnapshot.bool("imageGridLayout", default: false)
       return threadHits.map { hit in
         var row = hit.row
         row["expanded"] = expandedIds.contains(hit.id)
+        row["fontScale"] = fontScale
+        row["hideMedia"] = hideMedia
+        row["showIpLocation"] = showIp
+        row["imageGridLayout"] = imageGrid
         return row
       }
     case .forum:

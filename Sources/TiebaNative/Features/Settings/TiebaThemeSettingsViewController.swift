@@ -64,6 +64,10 @@ final class TiebaThemeSettingsViewController: TiebaFormPageController {
       }
       return TiebaSimpleText.scaledFont(size: CGFloat(value), weight: .regular, scale: 1)
     }
+    // 松手瞬间立刻把最后一格落盘，不等 80ms 尾沿定时器（防止刚松手就点返回丢最后值）。
+    form.onSliderTrackingChanged = { [weak self] tracking in
+      if !tracking { self?.commitPendingSlide() }
+    }
     // 「深色模式」行在跟随系统时 = 当前外观档：系统深浅切换要重算行值。
     if #available(iOS 17.0, *) {
       styleRegistration = registerForTraitChanges([UITraitUserInterfaceStyle.self]) {
@@ -80,6 +84,12 @@ final class TiebaThemeSettingsViewController: TiebaFormPageController {
       previousTraitCollection.userInterfaceStyle != traitCollection.userInterfaceStyle
     else { return }
     refreshDisplayedValues()
+  }
+
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    // 离开页面前兜底刷出尚未落盘的滑杆缓冲值，避免返回过快丢掉最后一次调整。
+    commitPendingSlide()
   }
 
   override func makeSections(dark: Bool) -> [TiebaFormSection] {
