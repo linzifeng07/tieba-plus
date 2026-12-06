@@ -505,6 +505,33 @@ public final class TiebaKindListContentView: UIView {
     }
   }
 
+  /// 对刚定位到的目标行播一次柔和的主题色高亮闪烁（不修改行几何与复用状态）。
+  public func highlightItem(at index: Int) {
+    let total = collectionView.numberOfItems(inSection: 0)
+    guard index >= 0, index < total else { return }
+    let indexPath = IndexPath(item: index, section: 0)
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.collectionView.layoutIfNeeded()
+      guard let cell = self.collectionView.cellForItem(at: indexPath) else { return }
+      let flash = UIView(frame: cell.contentView.bounds)
+      flash.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+      flash.isUserInteractionEnabled = false
+      flash.backgroundColor = TiebaChromeTheme.current.tint.withAlphaComponent(0.18)
+      flash.alpha = 0
+      cell.contentView.addSubview(flash)
+      UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut]) {
+        flash.alpha = 1
+      } completion: { _ in
+        UIView.animate(withDuration: 0.75, delay: 0.45, options: [.curveEaseInOut]) {
+          flash.alpha = 0
+        } completion: { _ in
+          flash.removeFromSuperview()
+        }
+      }
+    }
+  }
+
   // MARK: 在显页保活 / 缺页自愈
 
   /// 保活当前页——仅当挂在窗口上（= 确实在显示）。首次布局前 setPage 很常见，

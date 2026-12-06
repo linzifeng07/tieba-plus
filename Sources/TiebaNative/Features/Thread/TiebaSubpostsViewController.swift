@@ -11,11 +11,13 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
   var screenRightBarItems: [UIBarButtonItem]? { openThreadBarItem() }
 
   private let threadId: String
-  private let postId: String
-  private let forumId: String
-  private let threadAuthorId: String
-  private let forumName: String
-  private let threadTitle: String
+  private var postId: String
+  private var forumId: String
+  private var threadAuthorId: String
+  private var forumName: String
+  private var threadTitle: String
+  /// 从「回复我的」进入楼中楼时携带的目标子回复 ID（spid），首包落地后自动滚到该条并高亮。
+  private var pendingLocateSubPostId: String?
 
   /// 父楼（pbFloor 的 floorPost；旧页 parentPostCache 的权威替代）。
   private var floorPost: TiebaThreadPost?
@@ -51,7 +53,8 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
     floor: Int?,
     threadAuthorId: String,
     forumName: String,
-    threadTitle: String
+    threadTitle: String,
+    subPostId: String? = nil
   ) {
     self.threadId = threadId
     self.postId = postId
@@ -60,6 +63,7 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
     self.threadAuthorId = threadAuthorId
     self.forumName = forumName
     self.threadTitle = threadTitle
+    self.pendingLocateSubPostId = (subPostId?.isEmpty == false) ? subPostId : nil
     super.init(nibName: nil, bundle: nil)
   }
 
@@ -350,10 +354,14 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
       list.endRefreshing()
       return
     }
-    guard !threadId.isEmpty, !postId.isEmpty else {
+    let targetSubPostId = isUserRefresh ? nil : pendingLocateSubPostId
+    guard !threadId.isEmpty, (!postId.isEmpty || !(targetSubPostId ?? "").isEmpty) else {
       list.endRefreshing()
       showState(.error("缺少帖子或楼层 ID"))
       return
+    }
+    if isUserRefresh {
+      pendingLocateSubPostId = nil
     }
     isLoading = true
     loadGeneration += 1
@@ -373,7 +381,8 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
           threadId: self.threadId,
           postId: self.postId,
           forumId: self.forumId,
-          page: 1
+          page: 1,
+          subPostId: targetSubPostId
         )
         self.apply(page, replacing: true, generation: generation)
         if generation == self.loadGeneration, self.isUserRefresh {
@@ -381,6 +390,14 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
         }
       } catch {
         guard generation == self.loadGeneration else { return }
+        if let spid = targetSubPostId, !spid.isEmpty, !self.postId.isEmpty {
+          // 目标楼中楼可能已被删：清掉 spid 回退打开所属父楼层。
+          self.pendingLocateSubPostId = nil
+          self.isLoading = false
+          self.reload()
+          self.pill.showResult(success: false, text: "该条楼中楼可能已被删除")
+          return
+        }
         if self.rowPosts.isEmpty, self.parentModel == nil {
           self.emptySurface.isHidden = true
           self.showState(.error(error.localizedDescription))
@@ -428,6 +445,13 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
     if replacing {
       floorPost = page.floorPost
       subPosts = page.subPosts
+      if postId.isEmpty, let resolvedPid = page.floorPost?.id, !resolvedPid.isEmpty {
+        postId = resolvedPid
+      }
+      if forumId.isEmpty, !page.forumId.isEmpty { forumId = page.forumId }
+      if forumName.isEmpty, !page.forumName.isEmpty { forumName = page.forumName }
+      if threadTitle.isEmpty, !page.threadTitle.isEmpty { threadTitle = page.threadTitle }
+      if threadAuthorId.isEmpty, !page.threadAuthorId.isEmpty { threadAuthorId = page.threadAuthorId }
       if displayFloor.isEmpty, let floor = page.floorPost?.floor, floor > 0 {
         displayFloor = String(floor)
         if let host = parent as? TiebaRouteHostViewController { host.syncNativeScreenChrome() }
@@ -569,7 +593,21 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
         self.showList()
       }
       self.applyInsets()
-      if shouldStickToTop {
+      if let targetSubId = self.pendingLocateSubPostId, !targetSubId.isEmpty {
+        self.pendingLocateSubPostId = nil
+        if let targetIndex = self.rowPosts.firstIndex(where: { $0.id == targetSubId }) {
+          let gen = self.loadGeneration
+          DispatchQueue.main.async { [weak self] in
+            guard let self, self.loadGeneration == gen, self.rowPosts.indices.contains(targetIndex) else { return }
+            self.view.layoutIfNeeded()
+            self.applyInsets()
+            self.list.scrollToItem(at: targetIndex, animated: false)
+            self.list.highlightItem(at: targetIndex)
+          }
+        } else if shouldStickToTop {
+          self.list.scrollToTop(animated: false)
+        }
+      } else if shouldStickToTop {
         self.list.scrollToTop(animated: false)
       }
       self.view.setNeedsLayout()
@@ -815,7 +853,8 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
   private func openThread() {
     guard !threadId.isEmpty else { return }
     TiebaSceneHaptics.fire("press")
-    TiebaNavigator.shared.navigate(.thread(id: threadId))
+    let anchorPid = floorPost?.id.isEmpty == false ? floorPost?.id : (postId.isEmpty ? nil : postId)
+    TiebaNavigator.shared.navigate(.thread(id: threadId, postId: anchorPid))
   }
 
   // MARK: - 顶栏

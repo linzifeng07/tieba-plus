@@ -37,25 +37,78 @@ extension TiebaBackgroundSync {
       return
     }
 
-    let list = try await TiebaSignAPI.msign(forumIds: targets)
+    var forumNameById: [String: String] = [:]
+    for (idx, forumId) in snapshot.forumIds.enumerated() where idx < snapshot.forumNames.count {
+      let name = snapshot.forumNames[idx]
+      if !forumId.isEmpty, !name.isEmpty { forumNameById[forumId] = name }
+    }
 
     var success = 0
     var fail = 0
     var alreadySigned = 0
     var exp = 0
     var successIds = Set(alreadySignedToday)
+    var handledIds = Set<String>()
 
-    for item in list {
-      let code = int(item["error_code"])
-      if code == alreadySignedErrorCode {
-        alreadySigned += 1
-        recordSignSuccess(item["forum_id"], in: &successIds)
-      } else if code == 0 {
+    let useOfficial = TiebaPreferenceSnapshot.bool("useOfficialSign", default: true)
+      && !TiebaPreferenceSnapshot.bool("slowSignMode", default: false)
+    let failAutoStop = TiebaPreferenceSnapshot.bool("failAutoStop", default: false)
+
+    if useOfficial {
+      let chunkSize = 5
+      var offset = 0
+      while offset < targets.count {
+        let chunk = Array(targets[offset..<min(offset + chunkSize, targets.count)])
+        if let list = try? await TiebaSignAPI.msign(forumIds: chunk) {
+          for item in list {
+            let code = int(item["error_code"])
+            let fid = string(item["forum_id"] ?? item["forumId"])
+            if code == alreadySignedErrorCode {
+              alreadySigned += 1
+              if !fid.isEmpty {
+                handledIds.insert(fid)
+                successIds.insert(fid)
+              }
+            } else if code == 0 {
+              success += 1
+              exp += int(item["exp"])
+              if !fid.isEmpty {
+                handledIds.insert(fid)
+                successIds.insert(fid)
+              }
+            }
+          }
+        }
+        offset += chunkSize
+      }
+    }
+
+    // 批量 msign 未覆盖或失败的吧，逐吧签到兜底；单吧失败（如被封禁）默认跳过继续签后续贴吧。
+    let remaining = targets.filter { !handledIds.contains($0) }
+    for (index, forumId) in remaining.enumerated() {
+      guard let forumName = forumNameById[forumId], !forumName.isEmpty else {
+        fail += 1
+        if failAutoStop { break }
+        continue
+      }
+      let result = try? await TiebaForumFeedAPI.sign(
+        forumName: forumName,
+        tbs: snapshot.tbs,
+        forumId: forumId
+      )
+      if let result, result.isSuccess {
         success += 1
-        exp += int(item["exp"])
-        recordSignSuccess(item["forum_id"], in: &successIds)
+        exp += result.exp
+        successIds.insert(forumId)
+      } else if let result, result.errorCode == alreadySignedErrorCode {
+        alreadySigned += 1
+        successIds.insert(forumId)
       } else {
         fail += 1
+        if failAutoStop { break }
+      }
+      if index < remaining.count - 1 {
+        try? await Task.sleep(nanoseconds: 800_000_000)
       }
     }
 
@@ -69,23 +122,20 @@ extension TiebaBackgroundSync {
       exp: exp
     )
 
-    if !list.isEmpty {
+    if success + alreadySigned + fail > 0 {
       let body: String
       if alreadySigned > 0 {
-        body = "成功签到 \(success) 个吧，已签到 \(alreadySigned) 个，失败 \(fail) 个，获得 \(exp) 经验"
+        body = "成功签到 \(success) 个吧，已签到 \(alreadySigned) 个，失败跳过 \(fail) 个，获得 \(exp) 经验"
+      } else if fail > 0 {
+        body = "成功签到 \(success) 个吧，失败跳过 \(fail) 个，获得 \(exp) 经验"
       } else {
-        body = "成功签到 \(success) 个吧，失败 \(fail) 个，获得 \(exp) 经验"
+        body = "成功签到 \(success) 个吧，获得 \(exp) 经验"
       }
       sendNotification(
         "一键签到完成", body, identifier: "sign_complete",
         silent: TiebaPreferenceSnapshot.bool("signSilent", default: false)
       )
     }
-  }
-
-  private func recordSignSuccess(_ rawForumId: Any?, in ids: inout Set<String>) {
-    let forumId = string(rawForumId)
-    if !forumId.isEmpty { ids.insert(forumId) }
   }
 
   // Auto-sign coordination state (day-scoped, uid-namespaced)

@@ -129,6 +129,11 @@ struct TiebaMessageItem {
   var threadId = ""
   var threadTitle = ""
   var postId = ""
+  /// 是否为楼中楼回复（replyme / atme 的 `is_floor == 1`，或 agreeme 的 `type == 2`）。
+  var isFloor = false
+  /// 楼中楼回复所属的父楼层 pid（`quote_pid`）。
+  var quotePid = ""
+  var forumName = ""
   var content = ""
   /// 毫秒（服务端秒级 ×1000，已是毫秒原样）。
   var createTime: Double = 0
@@ -343,6 +348,22 @@ enum TiebaMessageAPI {
     )
     item.threadId = threadId
     item.postId = postId
+    item.quotePid = firstNonEmpty(
+      text(raw["quote_pid"] ?? raw["quotePid"]),
+      text(postInfo["quote_pid"] ?? postInfo["quotePid"])
+    )
+    item.forumName = firstNonEmpty(
+      text(raw["fname"] ?? raw["forum_name"]),
+      text((raw["forum_info"] as? [String: Any])?["name"]),
+      text(threadInfo["fname"])
+    )
+    if tab == .agree {
+      item.isFloor = (TiebaJSON.int(raw, "type") ?? 0) == 2
+    } else if let floorFlag = TiebaJSON.boolValue(raw["is_floor"] ?? raw["isFloor"]) {
+      item.isFloor = floorFlag
+    } else {
+      item.isFloor = text(raw["is_floor"] ?? raw["isFloor"]) == "1"
+    }
     item.id = text(raw["id"] ?? raw["agree_id"] ?? raw["reply_id"] ?? raw["msg_id"])
     if item.id.isEmpty {
       item.id = postId.isEmpty ? threadId : "\(threadId)_\(postId)"

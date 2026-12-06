@@ -81,7 +81,7 @@ public enum TiebaNativeRouteTable {
       )
     // 楼中楼（原 src/app/thread/[id]/subposts.tsx）：pbFloor 数据 + post 行列表
     //（父楼 = 第 0 行）；点赞/删除/查看器/分页全在原生。
-    case .subposts(let threadId, let postId, let forumId, let floor, let threadAuthorId, let forumName, let threadTitle):
+    case .subposts(let threadId, let postId, let forumId, let floor, let threadAuthorId, let forumName, let threadTitle, let subPostId):
       return TiebaSubpostsViewController(
         threadId: threadId,
         postId: postId,
@@ -89,7 +89,8 @@ public enum TiebaNativeRouteTable {
         floor: floor,
         threadAuthorId: threadAuthorId,
         forumName: forumName,
-        threadTitle: threadTitle
+        threadTitle: threadTitle,
+        subPostId: subPostId
       )
     // 帖子「更多」sheet（原 src/app/thread/[id]/more.tsx）：行来自路由参数；
     // 动作经 TiebaThreadMoreSignal 交给帖子页（见该文件）。

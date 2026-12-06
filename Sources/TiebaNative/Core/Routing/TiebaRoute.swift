@@ -19,6 +19,7 @@ public enum TiebaRoute: Equatable, Hashable, Sendable {
   // ── 帖子 / 楼中楼 / 帖子更多 ──
   case thread(id: String, postId: String? = nil, seeLz: Bool = false, fromFavorites: Bool = false)
   /// floor = nil 表示楼层未知（标题显示「第?楼」，首包到达后由 floorPost.floor 补）。
+  /// subPostId 非空时，进入楼中楼由服务端按 spid 自动跳页并滚动高亮该条子回复。
   case subposts(
     threadId: String,
     postId: String,
@@ -26,7 +27,8 @@ public enum TiebaRoute: Equatable, Hashable, Sendable {
     floor: Int?,
     threadAuthorId: String,
     forumName: String,
-    threadTitle: String
+    threadTitle: String,
+    subPostId: String? = nil
   )
   case threadMore(id: String, canDelete: Bool, seeLz: Bool, sort: TiebaThreadSort)
 
@@ -128,9 +130,10 @@ public enum TiebaRoute: Equatable, Hashable, Sendable {
         ("seeLz", seeLz ? "1" : nil),
         ("fromFavorites", fromFavorites ? "1" : nil),
       ])
-    case .subposts(let threadId, let postId, let forumId, let floor, let threadAuthorId, let forumName, let threadTitle):
+    case .subposts(let threadId, let postId, let forumId, let floor, let threadAuthorId, let forumName, let threadTitle, let subPostId):
       return "/thread/\(Self.segment(threadId))/subposts" + Self.query([
         ("postId", postId),
+        ("subPostId", subPostId),
         ("forumId", forumId),
         ("floor", floor.map(String.init)),
         ("threadAuthorId", threadAuthorId),
