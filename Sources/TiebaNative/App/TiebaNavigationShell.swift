@@ -616,3 +616,43 @@ extension UIViewController {
     return nil
   }
 }
+
+extension UIBarButtonItem {
+  /// 统一构造图标型导航栏按钮（兼容 iOS 14–27）：
+  /// iOS 14–16 上先用 `init(image:...)` 再赋 `item.primaryAction = UIAction { ... }`
+  /// （或把无图的 `UIAction` 传给 `init(image:primaryAction:)`）时，UIKit 会用 `UIAction`
+  /// 的空标题与 `nil` 图标覆盖按钮外观，导致吧内搜索、发帖、关闭等顶栏按钮消失。
+  /// 这里把图标直接写入 `UIAction` 并在构造后将 `title` 置 `nil`、重申 `image`，确保全版本稳定显示。
+  static func tiebaIcon(
+    systemName: String,
+    accessibilityLabel: String? = nil,
+    accessibilityHint: String? = nil,
+    tintColor: UIColor? = nil,
+    handler: @escaping @MainActor () -> Void
+  ) -> UIBarButtonItem {
+    let image = UIImage(systemName: systemName)
+    let item = UIBarButtonItem(
+      primaryAction: UIAction(title: "", image: image) { _ in handler() }
+    )
+    item.title = nil
+    item.image = image
+    if let accessibilityLabel { item.accessibilityLabel = accessibilityLabel }
+    if let accessibilityHint { item.accessibilityHint = accessibilityHint }
+    if let tintColor { item.tintColor = tintColor }
+    return item
+  }
+
+  /// 统一构造纯文字型导航栏按钮（将标题直接写入 `UIAction`，避免 iOS 14–16 被空 `UIAction` 覆写）。
+  static func tiebaTitle(
+    _ title: String,
+    tintColor: UIColor? = nil,
+    handler: @escaping @MainActor () -> Void
+  ) -> UIBarButtonItem {
+    let item = UIBarButtonItem(
+      primaryAction: UIAction(title: title) { _ in handler() }
+    )
+    item.title = title
+    if let tintColor { item.tintColor = tintColor }
+    return item
+  }
+}

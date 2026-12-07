@@ -43,10 +43,10 @@ final class TiebaLoginViewController: UIViewController, TiebaNativeScreen {
   var screenRightBarItems: [UIBarButtonItem]? { [helpItem] }
 
   private lazy var closeItem: UIBarButtonItem = {
-    let item = UIBarButtonItem(image: UIImage(systemName: "xmark"), style: .plain, target: nil, action: nil)
-    item.accessibilityLabel = "关闭登录"
-    item.primaryAction = UIAction { [weak self] _ in self?.handleClose() }
-    return item
+    UIBarButtonItem.tiebaIcon(
+      systemName: "xmark",
+      accessibilityLabel: "关闭登录"
+    ) { [weak self] in self?.handleClose() }
   }()
   private lazy var helpItem: UIBarButtonItem = {
     let menu = UIMenu(children: [

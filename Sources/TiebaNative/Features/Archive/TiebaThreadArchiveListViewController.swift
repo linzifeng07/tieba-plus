@@ -19,15 +19,14 @@ final class TiebaThreadArchiveListViewController: UIViewController, TiebaNativeS
       item.accessibilityLabel = "正在批量更新存档"
       return [item]
     }
-    let item = UIBarButtonItem(
-      title: "全部更新",
-      image: nil,
-      primaryAction: UIAction { [weak self] _ in
+    return [
+      UIBarButtonItem.tiebaTitle(
+        "全部更新",
+        tintColor: TiebaChromeTheme.current.tint
+      ) { [weak self] in
         self?.handleBatchUpdate()
       }
-    )
-    item.tintColor = TiebaChromeTheme.current.tint
-    return [item]
+    ]
   }
 
   private let tableView = UITableView(frame: .zero, style: .insetGrouped)

@@ -265,27 +265,17 @@ final class TiebaForumViewController: UIViewController, TiebaNativeScreen {
   /// 栏按钮建一次：数据落地只换更多菜单内容（重建 UIBarButtonItem 会把展开中的
   /// 菜单顶掉；见 updateHeader）。
   private lazy var composeItem: UIBarButtonItem = {
-    let item = UIBarButtonItem(
-      image: UIImage(systemName: "square.and.pencil"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    item.accessibilityLabel = "发帖"
-    item.primaryAction = UIAction { [weak self] _ in self?.openThreadComposer() }
-    return item
+    UIBarButtonItem.tiebaIcon(
+      systemName: "square.and.pencil",
+      accessibilityLabel: "发帖"
+    ) { [weak self] in self?.openThreadComposer() }
   }()
 
   private lazy var searchItem: UIBarButtonItem = {
-    let item = UIBarButtonItem(
-      image: UIImage(systemName: "magnifyingglass"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    item.accessibilityLabel = "吧内搜索"
-    item.primaryAction = UIAction { [weak self] _ in self?.openSearch() }
-    return item
+    UIBarButtonItem.tiebaIcon(
+      systemName: "magnifyingglass",
+      accessibilityLabel: "吧内搜索"
+    ) { [weak self] in self?.openSearch() }
   }()
 
   private lazy var moreItem: UIBarButtonItem = {

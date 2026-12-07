@@ -29,38 +29,23 @@ final class TiebaForumSplitViewController: UIViewController, TiebaNativeScreen {
   private var traitRegistration: UITraitChangeRegistration?
 
   private lazy var splitModeItem: UIBarButtonItem = {
-    let item = UIBarButtonItem(
-      image: UIImage(systemName: "rectangle.split.2x1"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    item.primaryAction = UIAction { [weak self] _ in self?.toggleSplitModePreference() }
-    return item
+    UIBarButtonItem.tiebaIcon(systemName: "rectangle.split.2x1") { [weak self] in
+      self?.toggleSplitModePreference()
+    }
   }()
 
   private lazy var expandDetailItem: UIBarButtonItem = {
-    let item = UIBarButtonItem(
-      image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    item.accessibilityLabel = "全屏阅读"
-    item.primaryAction = UIAction { [weak self] _ in self?.toggleDetailExpanded() }
-    return item
+    UIBarButtonItem.tiebaIcon(
+      systemName: "arrow.up.left.and.arrow.down.right",
+      accessibilityLabel: "全屏阅读"
+    ) { [weak self] in self?.toggleDetailExpanded() }
   }()
 
   private lazy var closeDetailItem: UIBarButtonItem = {
-    let item = UIBarButtonItem(
-      image: UIImage(systemName: "xmark"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    item.accessibilityLabel = "关闭帖子"
-    item.primaryAction = UIAction { [weak self] _ in self?.closeDetail(animated: true) }
-    return item
+    UIBarButtonItem.tiebaIcon(
+      systemName: "xmark",
+      accessibilityLabel: "关闭帖子"
+    ) { [weak self] in self?.closeDetail(animated: true) }
   }()
 
   private var canShowSplit: Bool {
