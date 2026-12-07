@@ -17,16 +17,15 @@ final class TiebaArchivedThreadViewController: TiebaPostListPageController, Tieb
   }
 
   var screenRightBarItems: [UIBarButtonItem]? {
-    let openItem = UIBarButtonItem(
-      image: UIImage(systemName: "arrow.up.forward.app"),
-      primaryAction: UIAction { [weak self] _ in
-        guard let self else { return }
-        TiebaSceneHaptics.fire("press")
-        TiebaNavigator.shared.navigate(.thread(id: self.threadId))
-      }
-    )
-    openItem.tintColor = TiebaChromeTheme.current.navTint
-    openItem.accessibilityLabel = "打开原帖"
+    let openItem = UIBarButtonItem.tiebaIcon(
+      systemName: "arrow.up.forward.app",
+      accessibilityLabel: "打开原帖",
+      tintColor: TiebaChromeTheme.current.navTint
+    ) { [weak self] in
+      guard let self else { return }
+      TiebaSceneHaptics.fire("press")
+      TiebaNavigator.shared.navigate(.thread(id: self.threadId))
+    }
 
     let updateItem: UIBarButtonItem
     if isSyncing {
@@ -36,14 +35,13 @@ final class TiebaArchivedThreadViewController: TiebaPostListPageController, Tieb
       updateItem = UIBarButtonItem(customView: spinner)
       updateItem.accessibilityLabel = "正在更新存档"
     } else {
-      updateItem = UIBarButtonItem(
-        image: UIImage(systemName: "arrow.triangle.2.circlepath"),
-        primaryAction: UIAction { [weak self] _ in
-          self?.syncArchive()
-        }
-      )
-      updateItem.tintColor = TiebaChromeTheme.current.tint
-      updateItem.accessibilityLabel = "更新存档"
+      updateItem = UIBarButtonItem.tiebaIcon(
+        systemName: "arrow.triangle.2.circlepath",
+        accessibilityLabel: "更新存档",
+        tintColor: TiebaChromeTheme.current.tint
+      ) { [weak self] in
+        self?.syncArchive()
+      }
     }
     return [openItem, updateItem]
   }

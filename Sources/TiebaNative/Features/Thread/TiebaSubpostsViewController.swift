@@ -857,16 +857,12 @@ final class TiebaSubpostsViewController: TiebaPostListPageController, TiebaNativ
 
   private func openThreadBarItem() -> [UIBarButtonItem]? {
     guard !threadId.isEmpty else { return nil }
-    let item = UIBarButtonItem(
-      image: UIImage(systemName: "doc.text"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    item.accessibilityLabel = "打开原帖"
-    item.accessibilityHint = "返回帖子详情上下文"
-    item.primaryAction = UIAction { [weak self] _ in self?.openThread() }
-    item.tintColor = TiebaChromeTheme.current.navTint
+    let item = UIBarButtonItem.tiebaIcon(
+      systemName: "doc.text",
+      accessibilityLabel: "打开原帖",
+      accessibilityHint: "返回帖子详情上下文",
+      tintColor: TiebaChromeTheme.current.navTint
+    ) { [weak self] in self?.openThread() }
     return [item]
   }
 

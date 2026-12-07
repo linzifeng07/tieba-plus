@@ -100,41 +100,29 @@ final class TiebaChatViewController: UIViewController, TiebaNativeScreen {
   // MARK: - 导航栏按钮
 
   private func rightBarItems() -> [UIBarButtonItem] {
-    let profileItem = UIBarButtonItem(
-      image: UIImage(systemName: "person.circle"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    profileItem.accessibilityLabel = "查看对方主页"
-    profileItem.tintColor = TiebaChromeTheme.current.navTint
-    profileItem.primaryAction = UIAction { [weak self] _ in
+    let profileItem = UIBarButtonItem.tiebaIcon(
+      systemName: "person.circle",
+      accessibilityLabel: "查看对方主页",
+      tintColor: TiebaChromeTheme.current.navTint
+    ) { [weak self] in
       guard let self, self.peerUid > 0 else { return }
       TiebaSceneHaptics.fire("press")
       TiebaNavigator.shared.navigate(.user(uid: String(self.peerUid)))
     }
 
-    let syncItem = UIBarButtonItem(
-      image: UIImage(systemName: "arrow.clockwise"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    syncItem.accessibilityLabel = "同步私信"
-    syncItem.tintColor = TiebaChromeTheme.current.navTint
-    syncItem.primaryAction = UIAction { [weak self] _ in
+    let syncItem = UIBarButtonItem.tiebaIcon(
+      systemName: "arrow.clockwise",
+      accessibilityLabel: "同步私信",
+      tintColor: TiebaChromeTheme.current.navTint
+    ) { [weak self] in
       self?.syncMessagesManually()
     }
 
-    let disclaimerItem = UIBarButtonItem(
-      image: UIImage(systemName: "exclamationmark.shield"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    disclaimerItem.accessibilityLabel = "发帖、回复与私信免责声明"
-    disclaimerItem.tintColor = TiebaChromeTheme.current.navTint
-    disclaimerItem.primaryAction = UIAction { [weak self] _ in
+    let disclaimerItem = UIBarButtonItem.tiebaIcon(
+      systemName: "exclamationmark.shield",
+      accessibilityLabel: "发帖、回复与私信免责声明",
+      tintColor: TiebaChromeTheme.current.navTint
+    ) { [weak self] in
       guard let self else { return }
       TiebaSceneHaptics.fire("press")
       self.handleDismissInput()

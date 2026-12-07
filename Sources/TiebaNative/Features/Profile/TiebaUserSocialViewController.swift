@@ -36,14 +36,10 @@ final class TiebaUserSocialViewController: UIViewController {
     navigationItem.titleView = segmented
     segmented.selectedSegmentIndex = fans ? 0 : 1
     segmented.addTarget(self, action: #selector(handleSegmentChange), for: .valueChanged)
-    let close = UIBarButtonItem(
-      image: UIImage(systemName: "xmark"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    close.accessibilityLabel = "关闭"
-    close.primaryAction = UIAction { [weak self] _ in self?.dismiss(animated: true) }
+    let close = UIBarButtonItem.tiebaIcon(
+      systemName: "xmark",
+      accessibilityLabel: "关闭"
+    ) { [weak self] in self?.dismiss(animated: true) }
     navigationItem.leftBarButtonItem = close
 
     list.onListEvent = { [weak self] event in self?.handleEvent(event) }

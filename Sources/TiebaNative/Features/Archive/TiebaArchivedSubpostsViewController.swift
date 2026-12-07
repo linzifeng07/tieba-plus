@@ -22,31 +22,28 @@ final class TiebaArchivedSubpostsViewController: TiebaPostListPageController, Ti
       item.accessibilityLabel = "正在更新存档"
       items.append(item)
     } else {
-      let updateItem = UIBarButtonItem(
-        image: UIImage(systemName: "arrow.triangle.2.circlepath"),
-        primaryAction: UIAction { [weak self] _ in
-          self?.syncArchive()
-        }
-      )
-      updateItem.tintColor = TiebaChromeTheme.current.tint
-      updateItem.accessibilityLabel = "更新存档"
+      let updateItem = UIBarButtonItem.tiebaIcon(
+        systemName: "arrow.triangle.2.circlepath",
+        accessibilityLabel: "更新存档",
+        tintColor: TiebaChromeTheme.current.tint
+      ) { [weak self] in
+        self?.syncArchive()
+      }
       items.append(updateItem)
     }
 
     let deletedCount = floorData?.subPosts.filter(\.isArchivedDeleted).count ?? 0
     if deletedCount > 0 {
-      let filterItem = UIBarButtonItem(
-        title: showDeletedOnly ? "显示全部" : "仅看已删(\(deletedCount))",
-        image: nil,
-        primaryAction: UIAction { [weak self] _ in
-          guard let self else { return }
-          TiebaSceneHaptics.fire("toggle")
-          self.showDeletedOnly.toggle()
-          self.tiebaRouteHost?.syncNativeScreenChrome()
-          self.publish(fresh: true)
-        }
-      )
-      filterItem.tintColor = showDeletedOnly ? .systemRed : TiebaChromeTheme.current.tint
+      let filterItem = UIBarButtonItem.tiebaTitle(
+        showDeletedOnly ? "显示全部" : "仅看已删(\(deletedCount))",
+        tintColor: showDeletedOnly ? .systemRed : TiebaChromeTheme.current.tint
+      ) { [weak self] in
+        guard let self else { return }
+        TiebaSceneHaptics.fire("toggle")
+        self.showDeletedOnly.toggle()
+        self.tiebaRouteHost?.syncNativeScreenChrome()
+        self.publish(fresh: true)
+      }
       items.append(filterItem)
     }
 

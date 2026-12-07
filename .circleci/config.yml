@@ -6,7 +6,7 @@ jobs:
       xcode: "27.2.0"
     resource_class: m4pro.medium
     environment:
-      RELEASE_TAG: "v2.2.0-plus.15"
+      RELEASE_TAG: "v2.2.0-plus.16"
       CONFIGURATION: "Release"
     steps:
       - checkout

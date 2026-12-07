@@ -39,16 +39,12 @@ extension TiebaThreadViewController {
         button.onTap = { [weak self] in self?.openForum() }
         items.append(UIBarButtonItem(customView: item))
       } else {
-        let item = UIBarButtonItem(
-          image: UIImage(systemName: "person.crop.circle"),
-          style: .plain,
-          target: nil,
-          action: nil
-        )
-        item.accessibilityLabel = label
-        item.accessibilityHint = "打开吧主页"
-        item.primaryAction = UIAction { [weak self] _ in self?.openForum() }
-        item.tintColor = TiebaChromeTheme.current.navTint
+        let item = UIBarButtonItem.tiebaIcon(
+          systemName: "person.crop.circle",
+          accessibilityLabel: label,
+          accessibilityHint: "打开吧主页",
+          tintColor: TiebaChromeTheme.current.navTint
+        ) { [weak self] in self?.openForum() }
         items.append(item)
       }
     }
@@ -94,16 +90,14 @@ extension TiebaThreadViewController {
       item.accessibilityHint = "更新存档或查看离线存档"
       return item
     } else {
-      let item = UIBarButtonItem(
-        image: image,
-        primaryAction: UIAction { [weak self] _ in
-          self?.archiveOrUpdateCurrentThread()
-        }
-      )
-      item.tintColor = TiebaChromeTheme.current.navTint
-      item.accessibilityLabel = "存档本帖"
-      item.accessibilityHint = "离线保存全帖、楼中楼及后续删除的楼层"
-      return item
+      return UIBarButtonItem.tiebaIcon(
+        systemName: symbol,
+        accessibilityLabel: "存档本帖",
+        accessibilityHint: "离线保存全帖、楼中楼及后续删除的楼层",
+        tintColor: TiebaChromeTheme.current.navTint
+      ) { [weak self] in
+        self?.archiveOrUpdateCurrentThread()
+      }
     }
   }
 

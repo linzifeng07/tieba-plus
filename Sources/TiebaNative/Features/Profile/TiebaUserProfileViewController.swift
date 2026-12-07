@@ -445,26 +445,18 @@ final class TiebaUserProfileViewController: UIViewController, TiebaNativeScreen 
   // MARK: - 顶栏
 
   private func shareBarItem() -> [UIBarButtonItem]? {
-    let shareItem = UIBarButtonItem(
-      image: UIImage(systemName: "square.and.arrow.up"),
-      style: .plain,
-      target: nil,
-      action: nil
-    )
-    shareItem.accessibilityLabel = "分享主页"
-    shareItem.tintColor = TiebaChromeTheme.current.navTint
-    shareItem.primaryAction = UIAction { [weak self] _ in self?.shareProfile() }
+    let shareItem = UIBarButtonItem.tiebaIcon(
+      systemName: "square.and.arrow.up",
+      accessibilityLabel: "分享主页",
+      tintColor: TiebaChromeTheme.current.navTint
+    ) { [weak self] in self?.shareProfile() }
 
     if TiebaUserAPI.isLoggedIn && !isOwn && !uid.isEmpty {
-      let dmItem = UIBarButtonItem(
-        image: UIImage(systemName: "bubble.left.and.bubble.right"),
-        style: .plain,
-        target: nil,
-        action: nil
-      )
-      dmItem.accessibilityLabel = "发私信"
-      dmItem.tintColor = TiebaChromeTheme.current.navTint
-      dmItem.primaryAction = UIAction { [weak self] _ in self?.openDirectMessage() }
+      let dmItem = UIBarButtonItem.tiebaIcon(
+        systemName: "bubble.left.and.bubble.right",
+        accessibilityLabel: "发私信",
+        tintColor: TiebaChromeTheme.current.navTint
+      ) { [weak self] in self?.openDirectMessage() }
       return [shareItem, dmItem]
     }
     return [shareItem]
